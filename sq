@@ -1385,7 +1385,8 @@ gawk_locale() {   # the locale gawk runs in, into gloc
 # soonest, so a slow job's sstat runs at most d in d + 30, never back to back.
 # A round runs detached (jobmem_worker), as sstat takes as long as a job's
 # processes make it, and the run that started it waits for it, at most
-# min(SQ_TIMEOUT, 2) s: a reading late for that run is there for the next.
+# min(SQ_TIMEOUT, 2) s: a reading late for that run is there for the next.  A
+# round lands whole, when it ends, so a fast job beside a slow one waits with it.
 # The rounds' results are a snapshot in memreadings beside the bell's state:
 #   <epoch the last round ended> [TAB <the id the next round starts from>]
 #   <id> TAB ok|failed TAB <bytes> TAB <epoch the reading's round started>
@@ -1695,10 +1696,10 @@ jobmem_merge() {   # jobmem_merge CUR CALL NOW FROM
 }
 # memnew into the snapshot SNAP, memnext being what it says.  rc 1: nothing to
 # say.  Renamed into place, so a reader never meets half a snapshot: in a round
-# memnext itself, by a path through its working directory, so a round whose
-# marker was reclaimed has no way to the snapshot; in the foreground by a
-# temporary beside it, where there is one to write.  What cannot be read is no
-# snapshot: it is replaced
+# memnext itself, which a round whose marker was reclaimed cannot create, as its
+# working directory is dead, so it gets no further than the merge; in the
+# foreground by a temporary beside it, where there is one to write.  What cannot
+# be read is no snapshot: it is replaced
 jobmem_publish() {   # jobmem_publish CALL [SNAP]
 	local end cur=/dev/null from= snap=${2-} round=${2:+1}
 	[ -n "$snap" ] || snap=${memdir:+$memdir/$memfile}
@@ -1714,10 +1715,12 @@ jobmem_publish() {   # jobmem_publish CALL [SNAP]
 	return 0
 }
 # A round, in its own bash and session, working in the marker by relative paths
-# alone: if its marker is reclaimed it has no files and no way to the snapshot,
-# so what it read goes nowhere and it removes nothing of another's.  Its calls
-# bounded by memround, timeout's TERM then KILL.  TERM ends the call and
-# removes the marker, so nothing is left to age.  TOKEN: this is its own marker
+# alone: if its marker is reclaimed it has no files and cannot create memnext,
+# so what it read goes nowhere, and cd -P .. still works from a dead directory
+# but rmdir refuses a marker that holds something, as another's does, so it
+# removes nothing of another's.  Its calls bounded by memround, timeout's TERM
+# then KILL.  TERM ends the call and removes the marker, so nothing is left to
+# age.  TOKEN: this is its own marker
 jobmem_worker() {   # jobmem_worker MEMDIR TOKEN
 	local since= token=
 	cd -P "$1/$memfile.run" 2>/dev/null || exit 0
