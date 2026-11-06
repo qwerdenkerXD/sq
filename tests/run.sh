@@ -6394,7 +6394,7 @@ c_round_late() {
 	T_TITLE="a slow sstat: the last good reading stands, marked, while it runs detached; sq waits min(SQ_TIMEOUT, 2) s, not sstat; its reading is there on the next run, unmarked; with none yet, ?"
 	local cache=$T_DIR/cache d snap=$T_DIR/cache/sq/memreadings short; mapfile -t short < <(wait_env 0.1)
 	d=$(gate_fx "$T_DIR/gate")
-	snap_put "$cache" 40 "11898 ok 13741824000 40" "11904 ok $((2 * GiB)) 40" "11903 ok $((2 * GiB)) 40"
+	snap_put "$cache" 40 "11898 ok 13741824000 70" "11904 ok $((2 * GiB)) 70" "11903 ok $((2 * GiB)) 70"
 	local at t0s=$(( $(epoch_now) - 5 ))
 	mem_run "$d" "${short[@]}" XDG_CACHE_HOME="$cache" -- --color
 	need "rc 0, stderr empty, the wait, not sstat's 1.5 s: 2 s asked of read, and the round still running" eval 'rc_is 0 && err_empty && [ "$(gawk -F "\t" "\$1 == \"WAIT\" { print \$2 }" "$LOG")" = 2.000000 ] && round_running'
@@ -6429,7 +6429,7 @@ c_round_one() {
 	T_TITLE="one round at a time per user: a run beside it asks nothing and does not wait; a dead one's marker is cleared by its age or when it cannot be read, in whatever shape; four sq at once start one"
 	local cache=$T_DIR/cache mark=$T_DIR/cache/sq/memreadings.run d how r n short; mapfile -t short < <(wait_env 0.1)
 	d=$(slow_fx 20)
-	snap_put "$cache" 40 "11898 ok $GiB 40"
+	snap_put "$cache" 40 "11898 ok $GiB 70"
 	mem_run "$d" "${short[@]}" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
 	need "the first run starts the round" eval 'rc_is 0 && sstat_round && round_running && [ -d "$mark" ]'
 	mem_run "$d" "${short[@]}" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
@@ -6457,7 +6457,7 @@ c_round_one() {
 			link)       rmdir "$mark"; ln -s /nonexistent/sq "$mark" ;;
 			empty)      ;;
 		esac
-		snap_put "$cache" 40 "11898 ok $GiB 40"
+		snap_put "$cache" 40 "11898 ok $GiB 70"
 		mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
 		if [ $how = near-future ]; then
 			need "a marker 5 s ahead (a clock of another host): running, no call" eval 'rc_is 0 && err_empty && [ "$(calls sstat)" -eq 0 ]'
@@ -6467,12 +6467,12 @@ c_round_one() {
 	done
 	rm -rf "$mark"
 	# a marker with leading zeros, a live one's since read as decimal
-	mkdir -p "$mark"; printf '0%s\n' "$(epoch_now)" > "$mark/since"; snap_put "$cache" 40 "11898 ok $GiB 40"
+	mkdir -p "$mark"; printf '0%s\n' "$(epoch_now)" > "$mark/since"; snap_put "$cache" 40 "11898 ok $GiB 70"
 	mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
 	need "since with a leading zero: decimal, alive, no complaint" eval 'rc_is 0 && err_empty && [ "$(calls sstat)" -eq 0 ]'
 	rm -rf "$mark"
 	# a marker that cannot be removed: not another round, so the foreground
-	mkdir -p "$mark"; echo 1 > "$mark/since"; chmod 555 "$mark"; snap_put "$cache" 40 "11898 ok $GiB 40"
+	mkdir -p "$mark"; echo 1 > "$mark/since"; chmod 555 "$mark"; snap_put "$cache" 40 "11898 ok $GiB 70"
 	mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
 	need "a marker sq cannot remove: no round, sstat in the foreground, the reading" eval 'rc_is 0 && err_empty && [ -z "$(round_of)" ] && sstat_round && [ "$(mem_of 11898)" = 31/32G ]'
 	chmod 755 "$mark"; rm -rf "$mark"
@@ -6484,7 +6484,7 @@ case \${2##*/} in memlists) mkdir -p "$mark" && echo "\$(printf '%(%s)T' -1)" > 
 exec $(command -v cp) "\$@"
 EOF
 	chmod +x "$T_DIR/cpbin/cp"
-	snap_put "$cache" 40 "11898 ok $GiB 40"
+	snap_put "$cache" 40 "11898 ok $GiB 70"
 	mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" PATH="$T_DIR/cpbin:$here/bin:$PATH" -- --no-color
 	need "a marker made in the moment after sq looked: rename refuses, no round, its own temporary gone" eval '
 		rc_is 0 && err_empty && [ -z "$(round_of)" ] && [ "$(calls sstat)" -eq 0 ] && [ "$(mem_of 11898)" = ~1/32G ] && [ "$(ls -A "$cache/sq" | paste -sd" ")" = "memreadings memreadings.run" ]'
@@ -6497,7 +6497,7 @@ case \${2##*/} in memlists) exit 1 ;; esac
 exec $(command -v cp) "\$@"
 EOF
 	chmod +x "$T_DIR/cpfail/cp"
-	snap_put "$cache" 40 "11898 ok $GiB 40"
+	snap_put "$cache" 40 "11898 ok $GiB 70"
 	mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" PATH="$T_DIR/cpfail:$here/bin:$PATH" -- --no-color
 	need "the marker cannot be filled: the foreground, its temporary gone" eval 'rc_is 0 && err_empty && [ -z "$(round_of)" ] && [ "$(mem_of 11898)" = 31/32G ] && [ "$(ls -A "$cache/sq")" = memreadings ]'
 	# TERM at sq while the marker is made: its temporary directory goes too
@@ -6508,11 +6508,11 @@ case \${2##*/} in memlists) kill -TERM \$PPID; sleep 0.2 ;; esac
 exec $(command -v cp) "\$@"
 EOF
 	chmod +x "$T_DIR/cpterm/cp"
-	snap_put "$cache" 40 "11898 ok $GiB 40"
+	snap_put "$cache" 40 "11898 ok $GiB 70"
 	mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" PATH="$T_DIR/cpterm:$here/bin:$PATH" -- --no-color
 	need "TERM at sq as it fills the marker: no temporary left" eval '[ "$(ls -A "$cache/sq")" = memreadings ]'
 	# four at once, nothing in the way but the marker
-	snap_put "$cache" 40 "11898 ok $GiB 40"
+	snap_put "$cache" 40 "11898 ok $GiB 70"
 	d=$(slow_fx 1)
 	local -a runs=()
 	for n in 1 2 3 4; do
@@ -6535,7 +6535,7 @@ c_round_detached() {
 	local d cache=$T_DIR/cache how t0 ms pid fds sig r short; mapfile -t short < <(wait_env 0.1)
 	d=$(slow_fx 20)
 	for how in 'pipe' 'head' 'subst' 'fd3' 'fd200' 'stdin' 'closed' 'stderr-pipe'; do
-		rm -rf "$cache"; snap_put "$cache" 40 "11898 ok $GiB 40"
+		rm -rf "$cache"; snap_put "$cache" 40 "11898 ok $GiB 70"
 		sq_env "$d" SQSTUB_UID=1041 "${short[@]}" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
 		t0=$(up_ms)
 		case $how in
@@ -6553,7 +6553,7 @@ c_round_detached() {
 		rounds_end
 	done
 	# what the round holds
-	rm -rf "$cache"; snap_put "$cache" 40 "11898 ok $GiB 40"
+	rm -rf "$cache"; snap_put "$cache" 40 "11898 ok $GiB 70"
 	mem_run "$d" "${short[@]}" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
 	pid=$(round_of)
 	# 9 and its stdin saved above 9 are its own loop over the lists
@@ -6569,14 +6569,14 @@ c_round_detached() {
 	rounds_end
 	# a name the caller has exported stays exported in the round's bash: the code
 	# must not reach what the round runs by way of it
-	rm -rf "$cache"; snap_put "$cache" 40 "11898 ok $GiB 40"
+	rm -rf "$cache"; snap_put "$cache" 40 "11898 ok $GiB 70"
 	mem_run "$d" "${short[@]}" c=1 SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
 	pid=$(round_of)
 	need "c exported by the caller: not in the environment of what the round runs" eval '
 		waits_for 5 eval "child=\$(ps -s $pid -o pid=,comm= | gawk \"\\\$2 == \\\"timeout\\\" { print \\\$1; exit }\") && [ -n \"\$child\" ]" && ! tr "\0" "\n" < "/proc/$child/environ" | grep -aq "^c="'
 	rounds_end
 	# on a terminal: not sq's tty either, and the hangup at its end does not reach it
-	rm -rf "$cache"; snap_put "$cache" 40 "11898 ok $GiB 40"
+	rm -rf "$cache"; snap_put "$cache" 40 "11898 ok $GiB 70"
 	d=$(gate_fx "$T_DIR/gatept")
 	PTY=1 PTY_ROWS=40 PTY_COLS=100 sq_run "$d" "${short[@]}" TERM=xterm-256color SQSTUB_UID=1041 "${short[@]}" XDG_CACHE_HOME="$cache" -- --no-color
 	pid=$(round_of)
@@ -6588,7 +6588,7 @@ c_round_detached() {
 	# sq's signals, in the wait; sq's own trap (sq job) and none (the dashboard)
 	for sig in INT:130 HUP:129 TERM:143 KILL:; do
 		for r in dash job; do
-			rm -rf "$cache"; snap_put "$cache" 40 "11950 ok $GiB 40"
+			rm -rf "$cache"; snap_put "$cache" 40 "11950 ok $GiB 70"
 			if [ $r = dash ]; then sq_start "$d" SQSTUB_UID=1041 SQ_TIMEOUT=25 SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
 			else
 				local own=$T_DIR/fx-sig; mkdir -p "$own"; cp "$fixtures/sqjob/running-own"/* "$own/"; printf '@hang 20\n' > "$own/sstat"
@@ -6604,20 +6604,20 @@ c_round_detached() {
 	done
 	# it finishes after sq and uses nothing of sq's: the reading is there
 	d=$(gate_fx "$T_DIR/gate")
-	rm -rf "$cache"; snap_put "$cache" 40 "11898 ok $GiB 40"
+	rm -rf "$cache"; snap_put "$cache" 40 "11898 ok $GiB 70"
 	mem_run "$d" "${short[@]}" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
 	need "sq gone, its tmp too, the round still running" eval 'rc_is 0 && round_running && [ -z "$(ls -A "$RUN/tmp")" ]'
 	: > "$T_DIR/gate"
 	need "... it writes its reading" eval 'waits_for 10 round_done && [ "$(cut -f3 <<< "$(memuse_of "$cache" 11898)")" = 33260224512 ]'
 	# TERM at the round itself: ends its call, removes its marker
 	d=$(slow_fx 20)
-	rm -rf "$cache"; snap_put "$cache" 40 "11898 ok $GiB 40"
+	rm -rf "$cache"; snap_put "$cache" 40 "11898 ok $GiB 70"
 	mem_run "$d" "${short[@]}" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
 	pid=$(round_of); kill -TERM "$pid"
 	need "TERM at the round: its call ended, its marker gone, the snapshot as it was" eval 'waits_for 5 round_done && [ "$(ls -A "$cache/sq")" = memreadings ] && [ "$(cut -f3 <<< "$(memuse_of "$cache" 11898)")" = "$GiB" ]'
 	# a fd sq itself leaves open would reach its later calls: the wake pipe is closed
 	d=$(gate_fx "$T_DIR/gatefd"); : > "$T_DIR/gatefd"
-	rm -rf "$cache"; snap_put "$cache" 40 "11898 ok $GiB 40"
+	rm -rf "$cache"; snap_put "$cache" 40 "11898 ok $GiB 70"
 	mem_run "$d" XDG_CACHE_HOME="$cache" SQSTUB_FDS=1 -- --no-color
 	need "the calls after a round hold no descriptor of its wake pipe" eval 'rc_is 0 && [ "$(grep "^FDS" "$LOG" | tail -n 1 | grep -o pipe: | wc -l)" = "$(grep "^FDS" "$LOG" | head -n 1 | grep -o pipe: | wc -l)" ]'
 }
@@ -6625,20 +6625,20 @@ c_round_bound() {
 	T_TITLE="sq's bound on a round: timeout -k 2 60, the tool of every call; a hung sstat is cut, one that ignores TERM killed, the marker gone, the last reading kept, the next round 30 s after this one's end"
 	local cache=$T_DIR/cache d t0 ms short; mapfile -t short < <(wait_env 0.1)
 	d=$(slow_fx 20)
-	snap_put "$cache" 40 "11898 ok $GiB 40"
+	snap_put "$cache" 40 "11898 ok $GiB 70"
 	mem_run "$d" "${short[@]}" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" PATH="$here/lib/timeout-as:$here/bin:$PATH" SQSTUB_TIMEOUT=log -- --no-color
 	need "the round's first call: timeout -k 2 60 on sstat" eval 'gawk -F "\t" "\$1 == \"TIMEOUT\" && \$2 ~ / -k 2 60 sh -c .* sstat -n -p -a --noconvert -j / { n++ } END { exit n != 1 }" "$LOG"'
 	rounds_end
 	# the second call has what is left of the 60 s, not 60 s
-	rm -rf "$cache"; snap_put "$cache" 40 "11898 ok $GiB 40"
+	rm -rf "$cache"; snap_put "$cache" 40 "11898 ok $GiB 70"
 	mem_run jobmem XDG_CACHE_HOME="$cache" SQ_WIDTH=110 PATH="$here/lib/timeout-as:$here/bin:$PATH" SQSTUB_TIMEOUT=log -- --no-color
 	need "each later call: what is left of the bound (got: $(gawk -F "\t" "\$1 == \"TIMEOUT\" && \$2 ~ / sstat -n / { split(\$2, w, \" \"); print w[4] }" "$LOG" | sed -n 2p))" eval '
 		l=$(gawk -F "\t" "\$1 == \"TIMEOUT\" && \$2 ~ / sstat -n / { split(\$2, w, \" \"); print w[4] }" "$LOG" | sed -n 2p) && [[ $l == 5[0-9].* ]]'
-	rm -rf "$cache"; snap_put "$cache" 40 "11898 ok $GiB 40"
+	rm -rf "$cache"; snap_put "$cache" 40 "11898 ok $GiB 70"
 	# 11898's call alone hangs; the others answer
 	d=$(mem_fixture jobmem sstat "@include $fixtures/jobmem/sstat"); printf '@hang 20\n' > "$d/sstat.11898"
 	for how in "" sstat; do
-		rm -rf "$cache"; snap_put "$cache" 40 "11898 ok $GiB 40"
+		rm -rf "$cache"; snap_put "$cache" 40 "11898 ok $GiB 70"
 		t0=$(up_ms)
 		mem_run "$d" "${short[@]}" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" PATH="$here/lib/timeout-as:$here/bin:$PATH" SQSTUB_TIMEOUT=sstat-short ${how:+SQSTUB_IGNORE_TERM=$how} -- --no-color
 		need "bound cut short, sstat ${how:+ignoring TERM }: rc 0, the round ends by itself" eval 'rc_is 0 && waits_for 20 round_done'
@@ -6657,14 +6657,14 @@ c_round_writes() {
 	local cache=$T_DIR/cache d snap=$T_DIR/cache/sq/memreadings keep=$T_DIR/newer short; mapfile -t short < <(wait_env 0.1)
 	# late: another round's snapshot lands while this one runs
 	d=$(gate_fx "$T_DIR/gate")
-	snap_put "$cache" 40 "11898 ok $GiB 40" "99999 ok $GiB 40"
+	snap_put "$cache" 40 "11898 ok $GiB 70" "99999 ok $GiB 70"
 	mem_run "$d" "${short[@]}" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
 	need "the round started" round_running
 	waits_for 5 eval '[ "$(epoch_now)" -gt "$(since_of "$cache")" ]'    # a second past its start
 	snap_put "$cache" 0 "11902 ok $GiB 0"; cp "$snap" "$keep"; : > "$T_DIR/gate"
 	need "the round ends, the newer snapshot stands whole: no reading over it, no job added" eval 'waits_for 10 round_done && cmp -s "$snap" "$keep" && [ ! -e "$cache/sq/memreadings.run" ]'
 	# a job gone from the allocation call goes; a job that started since was no line
-	snap_put "$cache" 40 "11898 ok $GiB 40" "99999 ok $GiB 40"
+	snap_put "$cache" 40 "11898 ok $GiB 70" "99999 ok $GiB 70"
 	mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
 	need "a job that ended leaves the snapshot, the seven that answered in it" eval 'rc_is 0 && [ -z "$(memuse_of "$cache" 99999)" ] && [ "$(wc -l < "$snap")" = 8 ]'
 	# one job no answer: its line stands, its neighbours read
@@ -6684,7 +6684,7 @@ c_round_writes() {
 	need "a job with no answer dated 99 s ahead: no line of it, the others read this very run" eval 'rc_is 0 && [ "$(mem_of 11898)" = ?/32G ] && [ "$(mem_of 11895)" = 83/100G ] && [ -z "$(memuse_of "$cache" 11898)" ]'
 	# a reading of a foreground sq dated the very second a round started: not newer, replaced
 	d=$(gate_fx "$T_DIR/gate")
-	snap_put "$cache" 40 "11898 ok $GiB 40"
+	snap_put "$cache" 40 "11898 ok $GiB 70"
 	mem_run "$d" "${short[@]}" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
 	printf '%s\n11902\tok\t%s\t%s\n' "$(since_of "$cache")" "$GiB" "$(since_of "$cache")" > "$snap"; : > "$T_DIR/gate"
 	need "a reading dated the second a round started does not hold it off" eval 'waits_for 10 round_done && [ "$(cut -f3 <<< "$(memuse_of "$cache" 11898)")" = 33260224512 ]'
@@ -6695,13 +6695,13 @@ c_round_writes() {
 	need "a garbled snapshot: no line of it stands" eval 'rc_is 0 && [ -z "$(memuse_of "$cache" 11898)" ] && [ "$(mem_of 11898)" = ?/32G ]'
 	# no regular file by now: the round must not hang on a FIFO
 	d=$(gate_fx "$T_DIR/gate")
-	snap_put "$cache" 40 "11898 ok $GiB 40"
+	snap_put "$cache" 40 "11898 ok $GiB 70"
 	mem_run "$d" "${short[@]}" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
 	rm -f "$snap"; mkfifo "$snap"; : > "$T_DIR/gate"
 	need "a FIFO where the snapshot was: the round ends all the same" waits_for 10 round_done
 	rm -f "$snap"
 	# what cannot be read is no snapshot: it heals
-	snap_put "$cache" 40 "11898 ok $GiB 40"; chmod 000 "$snap"
+	snap_put "$cache" 40 "11898 ok $GiB 70"; chmod 000 "$snap"
 	mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
 	need "an unreadable snapshot: replaced, the readings" eval 'rc_is 0 && err_empty && [ "$(mem_of 11898)" = 31/32G ] && [ -r "$snap" ]'
 	# the merge failing, as on a full disk: the snapshot stays whole
@@ -6711,7 +6711,7 @@ c_round_writes() {
 case " \$* " in *" call="*) exit 2 ;; esac
 exec $(command -v gawk) "\$@"
 EOF
-	chmod +x "$T_DIR/gawkbin/gawk"; snap_put "$cache" 40 "11898 ok $GiB 40"; cp "$snap" "$keep"
+	chmod +x "$T_DIR/gawkbin/gawk"; snap_put "$cache" 40 "11898 ok $GiB 70"; cp "$snap" "$keep"
 	mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" PATH="$T_DIR/gawkbin:$here/bin:$PATH" -- --no-color
 	need "the merge failing: the snapshot stays, no round's marker left" eval 'rc_is 0 && cmp -s "$snap" "$keep" && [ "$(ls -A "$cache/sq")" = memreadings ]'
 	# a foreground write failing on the way to the temporary
@@ -6731,7 +6731,7 @@ EOF
 	rm -f "$cache/sq/memuse"
 	# a reclaimed round: its marker gone, it publishes nothing and removes nothing of another's
 	local d2 p1 mark=$cache/sq/memreadings.run
-	rm -rf "$cache"; snap_put "$cache" 40 "11898 ok $GiB 40"
+	rm -rf "$cache"; snap_put "$cache" 40 "11898 ok $GiB 70"
 	d=$(gate_fx "$T_DIR/gateA"); d2=$(gate_fx "$T_DIR/gateB")
 	mem_run "$d" "${short[@]}" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
 	p1=$(round_of); read -r x t < "$mark/since"; printf '%s %s\n' $(( $(epoch_now) - 80 )) "$t" > "$mark/since"
@@ -6753,7 +6753,7 @@ c_round_classes() {
 	# one TEXT SEEDED WANT WHAT: 4001's cell, TEXT its call's whole answer
 	one() {
 		want=$3
-		rm -rf "$cache"; mkdir -p "$cache/sq"; [ "$2" = none ] || snap_put "$cache" 40 "4001 ok $((2 * GiB)) 40"
+		rm -rf "$cache"; mkdir -p "$cache/sq"; [ "$2" = none ] || snap_put "$cache" 40 "4001 ok $((2 * GiB)) 70"
 		d=$(mem_fixture jobmem-outcomes sstat "$base"); printf '%b\n' "$1" > "$d/sstat.4001"
 		mem_run "$d" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
 		need "$4: rc 0, stderr empty, $3 (got $(mem_of 4001))" eval 'rc_is 0 && err_empty && [ "$(mem_of 4001)" = "$want" ] && [ "$(ls -A "$cache/sq" | grep -c memreadings.run)" = 0 ]'
@@ -6775,7 +6775,7 @@ c_round_classes() {
 	# two jobs, one node, each its own call: the order tells them apart, not the node
 	two() {   # two TEXT-4001 TEXT-4002 WANT WHAT
 		want=$3
-		rm -rf "$cache"; snap_put "$cache" 40 "4001 ok $((2 * GiB)) 40" "4002 ok $((2 * GiB)) 40"
+		rm -rf "$cache"; snap_put "$cache" 40 "4001 ok $((2 * GiB)) 70" "4002 ok $((2 * GiB)) 70"
 		d=$(mem_fixture jobmem-outcomes sstat "$base"); printf '%b\n' "$1" > "$d/sstat.4001"; printf '%b\n' "$2" > "$d/sstat.4002"
 		mem_run "$d" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" "${two_env[@]}" -- --no-color
 		need "$4: $3 (got $(mem_of 4001) $(mem_of 4002))" eval 'rc_is 0 && [ "$(mem_of 4001) $(mem_of 4002)" = "$want" ]'
@@ -6835,7 +6835,7 @@ PIN
 	printf 'BASH_ENV=%s' "$T_DIR/pin.bash"
 }
 c_round_age() {
-	T_TITLE="a reading's age, on sq's own clock pinned: 29 s plain, 30 s ~, 299 s ~, 300 s ?; failed since: ! before it to 299 s, then in its place; the marker dead at 70 s, not 69; due at 30 s either side of now; a reading ahead reads as of the moment, its age 0"
+	T_TITLE="a reading's age, on sq's own clock pinned: 59 s plain, 60 s ~, 299 s ~, 300 s ?; sq job: now to 29 s, its age from 30 s; failed since: ! before it to 299 s, then in its place; the marker dead at 70 s, not 69; due at 30 s either side of now; a reading ahead reads as of the moment, its age 0"
 	local cache=$T_DIR/cache snap=$T_DIR/cache/sq/memreadings now=1800000000 bash_env d
 	bash_env=$(pin_epoch_env)
 	snap1() {   # snap1 SAID READ-AGE
@@ -6848,8 +6848,8 @@ c_round_age() {
 		need "$1, $2 s old: $3 (got $(mem_of 11898)), no call" eval 'rc_is 0 && [ "$(mem_of 11898)" = "$want" ] && [ "$(calls sstat)" -eq 0 ]'
 	}
 	# line 1, the round's, 5 s back, so nothing is due: a read of any age can stand
-	cell ok 5 '1/32G'; cell ok 29 '1/32G'; cell ok 30 '~1/32G'; cell ok 299 '~1/32G'; cell ok 300 '?/32G'; cell ok 5000 '?/32G'
-	cell failed 30 '!1/32G'; cell failed 299 '!1/32G'; cell failed 300 '!/32G'
+	cell ok 5 '1/32G'; cell ok 29 '1/32G'; cell ok 30 '1/32G'; cell ok 59 '1/32G'; cell ok 60 '~1/32G'; cell ok 299 '~1/32G'; cell ok 300 '?/32G'; cell ok 5000 '?/32G'
+	cell failed 5 '!1/32G'; cell failed 59 '!1/32G'; cell failed 60 '!1/32G'; cell failed 299 '!1/32G'; cell failed 300 '!/32G'
 	# sq job's words
 	due() {   # due AGE WANT-CALLS
 		mkdir -p "$cache/sq"; printf '%s\n11898\tok\t%s\t%s\n' "$((now - $1))" "$GiB" "$((now - $1))" > "$snap"
@@ -6881,8 +6881,16 @@ c_round_age() {
 	rm -f "$snap"
 	mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" SQ_FAKE_NOW=$now SQ_FAKE_END=$((now - 5)) "$bash_env" -- --no-color
 	need "a clock stepped back during the round: the readings stand" eval 'rc_is 0 && [ "$(mem_of 11898)" = 31/32G ] && [ "$(head -n 1 "$snap")" = "$now" ]'
-	# sq job: a reading ahead has age 0, no "- ago"
+	# sq job: "now" while it is true, by the age, whatever the dashboard marks
 	local own=$T_DIR/fx-own; mkdir -p "$own"; cp "$fixtures/sqjob/running-own"/* "$own/"
+	said() {   # said READ-AGE WANT: the words of sq job on a reading that old, no round due
+		local want=$2
+		mkdir -p "$cache/sq"; printf '%s\n11950\tok\t%s\t%s\n' "$((now - 5))" "$GiB" "$((now - $1))" > "$snap"
+		job_run "$own" XDG_CACHE_HOME="$cache" SQ_FAKE_NOW=$now "$bash_env" -- --no-color job 11950
+		need "sq job, a reading $1 s old: $2" eval 'rc_is 0 && has "$want" && { [ "${want% now}" != "$want" ] || lacks " now"; }'
+	}
+	said 5 '1/64G now'; said 29 '1/64G now'; said 30 '1/64G 30s ago'; said 59 '1/64G 59s ago'; said 60 '1/64G 1m ago'
+	# sq job: a reading ahead has age 0, no "- ago"
 	printf '%s\n11950\tfailed\t%s\t%s\n' "$((now + 5))" "$GiB" "$((now + 5))" > "$snap"
 	job_run "$own" XDG_CACHE_HOME="$cache" SQ_FAKE_NOW=$now "$bash_env" -- --no-color job 11950
 	need "a failed reading ahead, sq job: its age 0 s, no -" eval 'rc_is 0 && has "!1/64G 0s ago" && lacks "- ago"'
@@ -6893,7 +6901,7 @@ c_round_rotate() {
 	# the budget spent at the 4th job asked (a read of the clock that fails moves it an hour on: wait.bash)
 	d=$(mem_fixture jobmem sstat "@include $fixtures/jobmem/sstat")
 	fr=SQ_SPENT_AT=4
-	snap_put "$cache" 40 "11898 ok $GiB 40" "11905 ok $GiB 40"
+	snap_put "$cache" 40 "11898 ok $GiB 70" "11905 ok $GiB 70"
 	mem_run "$d" "$fr" XDG_CACHE_HOME="$cache" -- --no-color
 	need "a round cut after three jobs: rc 0, three asked" eval 'rc_is 0 && sstat_asked 11895 11898 11902'
 	need "... those it reached written, the job not reached keeps its line, the next id on line 1" eval '
@@ -6932,19 +6940,19 @@ c_round_none() {
 	need "the snapshot a directory: no round, the reading, nothing beside it" eval 'rc_is 0 && err_empty && [ -z "$(round_of)" ] && [ "$(mem_of 11898)" = 31/32G ] && [ "$(ls -A "$cache/sq")" = memreadings ]'
 	rmdir "$cache/sq/memreadings"
 	# a directory sq cannot write in: reads its snapshot, cannot mark
-	snap_put "$cache" 40 "11898 ok $GiB 40"; chmod 555 "$cache/sq"
+	snap_put "$cache" 40 "11898 ok $GiB 70"; chmod 555 "$cache/sq"
 	mem_run "$d" SQ_TIMEOUT=1 SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
 	need "a read-only state directory: no round, sstat in the foreground, its last reading stands" eval 'rc_is 0 && err_empty && [ -z "$(round_of)" ] && sstat_asked 11895 && [ "$(mem_of 11898)" = ~1/32G ]'
 	chmod 755 "$cache/sq"
 	# no setsid: the same, and the snapshot is written
 	printf 'command() { [ "$2" != setsid ] || return 1; builtin command "$@"; }\n. %q\n' "$work/wait.bash" > "$T_DIR/nosetsid.bash"
-	snap_put "$cache" 40 "11898 ok $GiB 40"
+	snap_put "$cache" 40 "11898 ok $GiB 70"
 	mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" BASH_ENV="$T_DIR/nosetsid.bash" -- --no-color
 	need "no setsid: no round, the reading, the snapshot written" eval 'rc_is 0 && err_empty && [ -z "$(round_of)" ] && [ "$(mem_of 11898)" = 31/32G ] && [ "$(cut -f3 <<< "$(memuse_of "$cache" 11898)")" = 33260224512 ] && [ "$(ls -A "$cache/sq")" = memreadings ]'
 	# the wait by SQ_TIMEOUT
 	d=$(slow_fx 20)
 	for f in 0:2.000000 7:2.000000 1.5:1.500000 2:2.000000; do
-		rm -rf "$cache"; snap_put "$cache" 40 "11898 ok $GiB 40"
+		rm -rf "$cache"; snap_put "$cache" 40 "11898 ok $GiB 70"
 		mem_run "$d" "${short[@]}" SQ_TIMEOUT=${f%:*} SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
 		need "SQ_TIMEOUT=${f%:*}: the wait ${f#*:} s" eval 'rc_is 0 && [ "$(gawk -F "\t" "\$1 == \"WAIT\" { print \$2 }" "$LOG")" = "${f#*:}" ] && [ "$(mem_of 11898)" = ~1/32G ]'
 		rounds_end
@@ -6954,7 +6962,7 @@ c_round_refresh() {
 	T_TITLE="which refresh does what: no MEM, a cluster selection, no own running job, a fresh snapshot or no job sq measures start nothing"
 	local cache=$T_DIR/cache d f short; mapfile -t short < <(wait_env 0.1)
 	d=$(slow_fx 20)
-	snap_put "$cache" 40 "11898 ok $GiB 40"; cp "$cache/sq/memreadings" "$T_DIR/before"
+	snap_put "$cache" 40 "11898 ok $GiB 70"; cp "$cache/sq/memreadings" "$T_DIR/before"
 	for f in "-o %i,%j" "-M c1" "--federation" ; do
 		mem_run "$d" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color $f
 		need "$f: no allocation call, no round, the snapshot as it was" eval 'rc_is 0 && [ "$(calls alloc)$(calls sstat)" = 00 ] && [ -z "$(round_of)" ] && cmp -s "$T_DIR/before" "$cache/sq/memreadings"'
@@ -6974,7 +6982,7 @@ c_round_screens() {
 	T_TITLE="the marks on every form: decimal, whole, allocation alone, a cell with no padding to give; a folded array; COMPACT keeps an older reading at risk; sq job's words: its age, ! and its note, too old"
 	local cache=$T_DIR/cache d own
 	# form b, whole, a
-	snap_put "$cache" 10 "11898 ok $((30 * GiB)) 40" "11904 failed $((8 * GiB)) 40" "11902 failed 0 -" "11903 ok $((2 * GiB)) 400" "11906 ok $((700 * GiB)) 40"
+	snap_put "$cache" 10 "11898 ok $((30 * GiB)) 70" "11904 failed $((8 * GiB)) 40" "11902 failed 0 -" "11903 ok $((2 * GiB)) 400" "11906 ok $((700 * GiB)) 70"
 	mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --color
 	need "older ~30/32G, its band's colour (93 %: red), the mark dim" row_has 11898 "$ESC[2m~$ESC[0m$ESC[31m30/32G$ESC[0m"
 	need "failed since: a red ! before it, its band's colour" row_has 11904 "$ESC[31m!$ESC[0m$ESC[32m8/16G$ESC[0m"
@@ -6984,7 +6992,7 @@ c_round_screens() {
 	mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
 	need "plain: the marks alone carry it" eval '[ "$(mem_of 11898) $(mem_of 11904) $(mem_of 11902) $(mem_of 11903)" = "~30/32G !8/16G !/64G ?/15.2G" ]'
 	# the whole form, then form a, on a screen; no call while the snapshot is fresh
-	forms() { snap_put "$cache" 10 "5007 ok 16000000000 40" "5004 ok 16000000000 40" "5006 ok $GiB 400"; }
+	forms() { snap_put "$cache" 10 "5007 ok 16000000000 70" "5004 ok 16000000000 70" "5006 ok $GiB 400"; }
 	forms; mem_run jobmem-forms SQ_WIDTH=70 COLUMNS=70 LINES=30 XDG_CACHE_HOME="$cache" -- --color
 	need "70 columns on a screen: whole numbers, the mark in the padding, no call" eval '
 		rc_is 0 && [ "$(calls sstat)" = 0 ] && row_has 5007 " $ESC[2m~$ESC[0m$ESC[31m14/15G$ESC[0m" && row_has 5004 " $ESC[2m~$ESC[0m$ESC[31m14/16G$ESC[0m" && row_has 5006 "$ESC[2m?$ESC[0m/1.5G"'
@@ -6992,7 +7000,7 @@ c_round_screens() {
 	need "64 columns on a screen: form a, the mark before the allocation" eval '
 		rc_is 0 && row_has 5007 "$ESC[2m~$ESC[0m$ESC[31m15G$ESC[0m" && row_has 5004 "$ESC[2m~$ESC[0m$ESC[31m16G$ESC[0m" && row_has 5006 "$ESC[2m?$ESC[0m1.5G"'
 	# COMPACT: an older reading keeps a job at risk
-	snap_put "$cache" 10 "11898 ok 33260224512 40" "11904 ok 17884241920 40" "11905 ok 7911325696 40" "11895 ok 89335316480 40"
+	snap_put "$cache" 10 "11898 ok 33260224512 70" "11904 ok 17884241920 70" "11905 ok 7911325696 70" "11895 ok 89335316480 70"
 	mem_run jobmem SQ_WIDTH=100 SQ_HEIGHT=16 XDG_CACHE_HOME="$cache" -- --color --compact
 	need "COMPACT: older readings at risk stay, as readings of the moment" eval 'rc_is 0 && [ "$(row_first_fields queue | grep -v "^…" | paste -sd" ")" = "11912 11895 11898 11904 11905" ]'
 	snap_put "$cache" 10 "11898 ok 33260224512 400" "11904 ok 17884241920 400" "11905 ok 7911325696 400" "11895 ok 89335316480 400"
@@ -7000,11 +7008,13 @@ c_round_screens() {
 	need "... too old: no reading, no risk" eval 'rc_is 0 && [ "$(row_first_fields queue | grep -v "^…" | paste -sd" ")" != "11912 11895 11898 11904 11905" ]'
 	# a folded array: the sum of what can be shown, the strongest mark
 	arr() { rm -rf "$cache"; snap_put "$cache" 10 "$@"; mem_run jobmem-arrays XDG_CACHE_HOME="$cache" -- --color; }
-	arr "6001 ok $GiB 10" "6002 ok 4080218931 10" "6000 ok 0 40"
+	arr "6001 ok $GiB 10" "6002 ok 4080218931 10" "6000 ok 0 70"
 	need "a folded array, one task older: ~, the sum" row_has "6000_[0-2]" "$ESC[2m~$ESC[0m$ESC[31m4.8/12G$ESC[0m"
-	arr "6001 ok $GiB 40" "6002 failed 4080218931 40" "6000 ok 0 10"
+	arr "6001 ok $GiB 10" "6002 ok 4080218931 10" "6000 ok 0 40"
+	need "... a task 40 s old: past the due, short of the mark: no ~" eval 'row_has "6000_[0-2]" "$ESC[31m 4.8/12G$ESC[0m" && ! row_has "6000_[0-2]" "~"'
+	arr "6001 ok $GiB 70" "6002 failed 4080218931 40" "6000 ok 0 10"
 	need "one task older, one failed since: !" row_has "6000_[0-2]" "$ESC[31m!$ESC[0m$ESC[31m4.8/12G$ESC[0m"
-	arr "6001 failed $GiB 40" "6002 ok 4080218931 40" "6000 ok 0 10"
+	arr "6001 failed $GiB 40" "6002 ok 4080218931 70" "6000 ok 0 10"
 	need "the same, the failed task first: !, whichever came last" row_has "6000_[0-2]" "$ESC[31m!$ESC[0m$ESC[31m4.8/12G$ESC[0m"
 	arr "6001 ok $GiB 10" "6002 ok 4080218931 10" "6000 failed 0 -"
 	need "one task failed with no reading, the others of the moment: as ever, no mark" row_has "6000_[0-2]" "$ESC[31m4.8/8G$ESC[0m"
@@ -14057,15 +14067,15 @@ help env	SQ_BELL_USER
 help bell	SQ_BELL_USER
 help efficiency	green from 70 % of what it can reach (100 %, or that cap), yellow from 30 % of it, red below
 help efficiency	sq reads sstat only for your own jobs
-help efficiency	or with its age where it is older
-help memory	means an older reading: over 30 s
+help efficiency	or with its age from 30 s on
+help memory	means an older reading: 60 s or more
 help memory	that sstat failed since that reading
 help memory	none yet, none for 5 minutes, or a job
 help memory	in the background: sq waits for it up to 2 s (SQ_TIMEOUT
 help memory	reads ? for its life
 help memory	reads ? on every look
 help memory	may show its previous run's reading
-help memory	two sq side by side may show ~ now and then
+help memory	A round's readings land together, when it ends
 help memory	and it gets 60 s
 help memory	which marks it as running
 help memory	With no setsid sq asks in the foreground, within those 2 s, and writes the same file

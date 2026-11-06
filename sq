@@ -1401,7 +1401,8 @@ gawk_locale() {   # the locale gawk runs in, into gloc
 # row then reads "!").  myuid is the caller's uid, set by whoever calls these.
 memfail=0 myuid= memwake=
 memfile=memreadings        # the snapshot; memreadings.run, its marker
-memfresh=30                # s: a round this far from now is due, a reading this old reads as older
+memfresh=30                # s: a round this far from now is due; a reading younger than this sq job calls "now"
+memmark=60                 # s: a reading this old reads as older, ~: a round has gone by with no answer
 memkeep=300                # s: a reading this old is no longer shown
 memround=60                # s: sq's bound on a detached round, all its sstat calls
 memdead=$((memround + 10)) # s: a marker this old is a dead round's: the bound, timeout's -k 2, and room
@@ -1432,20 +1433,20 @@ function mem_line(   f) {
 }
 '
 # what FILE, a snapshot, says now, its lines into memread: a reading younger
-# than memfresh is ok, one younger than memkeep older, or with a failed round
+# than memmark is ok, one younger than memkeep older, or with a failed round
 # since it faulted; an older one is none, or failed where the last round failed.
 # A reading from the future (a clock stepped back, another host's) is of the
 # moment.  rc 0: whole, well-formed, and its round within memfresh of now; 3:
 # the same, but a round is due; else (missing, unreadable, garbled) nothing in
 # memread
 jobmem_judge() {   # jobmem_judge FILE
-	env LC_ALL=C gawk -v now="$memnow" -v fresh="$memfresh" -v keep="$memkeep" "$memreadings_awk"'
+	env LC_ALL=C gawk -v now="$memnow" -v fresh="$memfresh" -v mark="$memmark" -v keep="$memkeep" "$memreadings_awk"'
 		NR == 1 { if (!mem_head()) { bad = 1; exit } next }
 		!mem_line() { bad = 1; exit }
 		{	age = now - mem_taken; if (age < 0) age = 0
 			kept = (mem_taken > 0 && age < keep)
 			out = (mem_said == "failed") ? (kept ? "faulted" : "failed") \
-			    : !kept ? "none" : (age < fresh) ? "ok" : "older"
+			    : !kept ? "none" : (age < mark) ? "ok" : "older"
 			printf "%s\t%s\t%s\t%d\n", mem_id, out, kept ? mem_bytes : 0, age
 		}
 		END { d = now - mem_call; exit (NR == 0 || bad) ? 1 : (d >= fresh || -d >= fresh) ? 3 : 0 }' "$1" > "$tmp/memread" 2>/dev/null
@@ -2569,7 +2570,7 @@ function eff_job(c, q, r,   reading, use_pct, mark, cell, at) {
       use_pct = job_bytes[raw] / (ALLOC * 1048576) * 100
       cell = trim(memcell(job_bytes[raw], ALLOC, "", 0))
       if (reading == "faulted") cell = paint(mem_ahead_hue("!"), "!") cell
-      line("eff", memline(use_pct, memcolour(use_pct), cell (reading == "ok" ? " now" : " " ago(job_age[raw]) " ago")))
+      line("eff", memline(use_pct, memcolour(use_pct), cell ((reading != "faulted" && job_age[raw] < memfresh) ? " now" : " " ago(job_age[raw]) " ago")))
       if (reading == "faulted") note("eff", "sstat failed since that reading")
     } else {                                   # the mark, dim (no reading) or red (failed)
       mark = (reading == "failed") ? "!" : "?"
@@ -3885,7 +3886,7 @@ job_run() {   # job_run PHASE: the report's gawk, PHASE plan (what more the why 
 	local as=$astat                                  # needs, from squeue alone), pick (what
 	[ "$1" != plan ] || as=pending                   # to show) or show
 	env LC_ALL="$gloc" gawk -v phase="$1" -v job="$job" -v task="$task" -v myuid="$myuid" -v qstat="$qstat" \
-		-v astat="$as" -v memfail="$memfail" -v pss="$job_pss" -v tmo="$job_atmo" \
+		-v astat="$as" -v memfail="$memfail" -v memfresh="$memfresh" -v pss="$job_pss" -v tmo="$job_atmo" \
 		-v qfields="$job_qfields" -v afields="$job_afields" \
 		--source "$shared_awk" --source "$fname_awk" --source "$wide_awk" --source "$job_awk" --source "$job_why_awk"
 }
@@ -4701,15 +4702,17 @@ help_screen_memory() { cat <<'HELP_SCREEN_EOF'
 > red]] from 100 %.  On a screen too narrow for that, whole numbers, 7/15G,
 > but an allocation below 10 keeps its decimal, 1/1.2G; still too narrow,
 > with colour, the allocation alone, 15G, in the same colours.  ~ before the
-> use, ~41/64G, means an older reading: over 30 s, as sstat has not answered
-> since; ! before it, !41/64G, that sstat failed since that reading.  ? in
-> its place, ?/64G, means no reading: none yet, none for 5 minutes, or a job
-> sq does not measure (one on several nodes, or without a memory allocation);
-> ! in its place, !/64G, that the reading failed.  A job sstat cannot answer
-> for within Slurm's MessageTimeout reads ? for its life, as no reading
-> exists; a job that needs over 2 s reads ? on every look if you look less
-> often than every 5 minutes; a job requeued in the last 5 minutes may show
-> its previous run's reading, ~.
+> use, ~41/64G, means an older reading: 60 s or more, as sstat has not
+> answered since; ! before it, !41/64G, that sstat failed since that reading.
+> ? in its place, ?/64G, means no reading: none yet, none for 5 minutes, or a
+> job sq does not measure (one on several nodes, or without a memory
+> allocation); ! in its place, !/64G, that the reading failed.  A job sstat
+> cannot answer for within Slurm's MessageTimeout reads ? for its life, as no
+> reading exists.  A round's readings land together, when it ends, so on a
+> first run a fast job beside a slow one reads ? until then; a job that needs
+> over 2 s, or shares a round with one, reads ? on every look if you look less
+> often than every 5 minutes.  A job requeued in the last 5 minutes may show
+> its previous run's reading.
 
 > The reading comes from sstat, which sq asks only about your own jobs, 30 s
 > after its last answer at the soonest, in the background: sq waits for it up
@@ -4718,8 +4721,7 @@ help_screen_memory() { cat <<'HELP_SCREEN_EOF'
 > ones stopped.  One such round runs at a time, whichever sq of yours started
 > it, and it writes ~/.cache/sq/memreadings (the directory: sq help bell),
 > which every sq of yours shares, sq job too, and removes memreadings.run,
-> which marks it as running; two sq side by side may show ~ now and then.
-> With no setsid sq asks in the foreground, within those 2 s, and writes the
+> which marks it as running.  With no setsid sq asks in the foreground, within those 2 s, and writes the
 > same file; with no such directory too, and shows that answer alone.  With
 > JobAcctGatherType=jobacct_gather/linux the figure leaves out page cache,
 > tmpfs and /dev/shm, which the job's out-of-memory limit counts, so a job
@@ -5266,7 +5268,7 @@ help_screen_efficiency() { cat <<'HELP_SCREEN_EOF'
 > the other knows and a dim line says which.
 
 > While your own job runs: the memory it uses, as the dashboard's MEM reads
-> it, from the same reading, marked "now", or with its age where it is older
+> it, from the same reading, marked "now", or with its age from 30 s on
 > (? none, ! it failed: sq help memory); the CPU efficiency comes when it
 > ends.  Another user's running job and a pending job have no efficiency section: sq reads sstat only for your own jobs.
 
