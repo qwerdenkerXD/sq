@@ -6693,6 +6693,13 @@ c_round_writes() {
 	printf '%s\n11898\tok\t%s\t%s\njunk\n' $(( $(epoch_now) - 40 )) "$GiB" $(( $(epoch_now) - 40 )) > "$snap"
 	mem_run "$d" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
 	need "a garbled snapshot: no line of it stands" eval 'rc_is 0 && [ -z "$(reading_of "$cache" 11898)" ] && [ "$(mem_of 11898)" = ?/32G ]'
+	# ... a newer reading above the garbled line holds the round off no more than any line of it stands
+	d=$(gate_fx "$T_DIR/gate")
+	snap_put "$cache" 40 "11898 ok $GiB 70"
+	mem_run "$d" "${short[@]}" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+	waits_for 5 eval '[ "$(epoch_now)" -gt "$(since_of "$cache")" ]'    # a second past its start
+	printf '%s\n11902\tok\t%s\t%s\njunk\n' "$(epoch_now)" "$GiB" "$(epoch_now)" > "$snap"; : > "$T_DIR/gate"
+	need "a newer reading above a garbled line: replaced all the same, the round's readings written" eval 'waits_for 10 round_done && [ "$(cut -f3 <<< "$(reading_of "$cache" 11898)")" = 33260224512 ] && ! grep -q junk "$snap"'
 	# no regular file by now: the round must not hang on a FIFO
 	d=$(gate_fx "$T_DIR/gate")
 	snap_put "$cache" 40 "11898 ok $GiB 70"
@@ -6745,6 +6752,38 @@ EOF
 	printf 'junk\n' > "$snap"
 	mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
 	need "a garbled snapshot: replaced" eval 'rc_is 0 && [ "$(wc -l < "$snap")" = 8 ]'
+	# the instant between the marking and the round's cd, by a setsid that runs
+	# before-cd there.  The round's files by name, and what is not its own
+	local names="memlists memids memfrom memnew memnext sstat sstat.err sstat.tmo precious" setsid_bin=$T_DIR/setsidbin f
+	mkdir -p "$setsid_bin"
+	cat > "$setsid_bin/setsid" <<EOF
+#!/usr/bin/env bash
+[ "\${4-}" != sq-memreadings ] || . "$T_DIR/before-cd"
+PATH=\${PATH#*:} exec "$here/bin/setsid" "\$@"
+EOF
+	chmod +x "$setsid_bin/setsid"
+	# marked_files DIR: every one of those there, as it was put
+	marked_files() { for f in $names; do [ "$(cat "$1/$f" 2>/dev/null)" = keep ] || return 1; done; }
+	# the marker replaced by another's: the token tells, nothing of that one goes
+	cat > "$T_DIR/before-cd" <<EOF
+rm -rf "$mark"; mkdir "$mark"; echo "\$EPOCHSECONDS OTHER1" > "$mark/since"
+for f in $names; do echo keep > "$mark/\$f"; done
+EOF
+	rm -rf "$cache"; snap_put "$cache" 40 "11898 ok $GiB 70"; cp "$snap" "$keep"
+	mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" PATH="$setsid_bin:$here/bin:$PATH" -- --no-color
+	need "the marker another's before the round's cd: it does no work there, every file stands, nothing published" eval '
+		rc_is 0 && err_empty && waits_for 10 round_done && marked_files "$mark" && grep -q OTHER1 "$mark/since" && cmp -s "$snap" "$keep"'
+	rm -rf "$mark"
+	# the marker gone: no cd, so the EXIT trap must not be set yet, as its rm would
+	# run in the directory sq was started in.  C27's incident, by name: that
+	# directory is the case's own, holding files of those names
+	echo "rm -rf \"$mark\"" > "$T_DIR/before-cd"
+	local sq_cwd=$T_DIR/sq-cwd case_cwd=$PWD; mkdir -p "$sq_cwd"
+	for f in since $names; do echo keep > "$sq_cwd/$f"; done
+	snap_put "$cache" 40 "11898 ok $GiB 70"
+	cd "$sq_cwd" && mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" PATH="$setsid_bin:$here/bin:$PATH" -- --no-color; cd "$case_cwd"
+	need "the marker gone before the round's cd: nothing removed from the directory sq started in" eval '
+		rc_is 0 && err_empty && waits_for 10 round_done && marked_files "$sq_cwd" && [ "$(cat "$sq_cwd/since")" = keep ]'
 }
 c_round_classes() {
 	T_TITLE="what is a timeout and what a failed call: the line after a timeout that names no job reads late, whatever its words; couldn't get steps late; no steps late; by the exit, the rows; each after a good reading and with none"
@@ -6909,6 +6948,14 @@ c_round_rotate() {
 	readings_aged "$snap" 40
 	mem_run "$d" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
 	need "the next round starts there, and wraps: all asked, 11903 first" eval 'rc_is 0 && [ "$(sstat_ids | head -n 1)" = 11903 ] && [ "$(sstat_ids | tail -n 1)" = 11902 ] && [ "$(sstat_ids | wc -l)" = 8 ] && [ -z "$(head -n 1 "$snap" | cut -s -f2)" ]'
+	# an allocation answer not in id order, as nothing says it is: by id all the same
+	d=$(mem_fixture jobmem squeue-alloc "$(grep '^@defaults' "$fixtures/jobmem/squeue-alloc")\n$(grep '^JobID=' "$fixtures/jobmem/squeue-alloc" | tac)")
+	rm -rf "$cache"; snap_put "$cache" 40
+	mem_run "$d" "$fr" XDG_CACHE_HOME="$cache" -- --no-color
+	need "an answer not in id order, a round cut after three: the three lowest ids" eval 'rc_is 0 && sstat_asked 11895 11898 11902 && [ "$(head -n 1 "$snap" | cut -f2)" = 11903 ]'
+	readings_aged "$snap" 40
+	mem_run "$d" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+	need "... the next goes on by id from there, and wraps" eval 'rc_is 0 && [ "$(sstat_ids | paste -sd" ")" = "11903 11904 11905 11906 11908 11895 11898 11902" ]'
 	# jobs that never answer, first by id and by oldest reading: the others are still reached
 	d=$(mem_fixture jobmem sstat "@include $fixtures/jobmem/sstat")
 	for id in 11895 11898; do printf '%b
@@ -7026,13 +7073,13 @@ c_round_screens() {
 	snap_put "$cache" 10 "11950 ok $((16 * GiB)) 95"
 	job_run "$own" XDG_CACHE_HOME="$cache" -- --no-color job 11950
 	need "sq job, older: its age for now" eval 'rc_is 0 && has "16/64G 1m ago" && lacks " now"'
-	snap_put "$cache" 10 "11950 failed $((16 * GiB)) 125"
+	snap_put "$cache" 10 "11950 failed $((16 * GiB)) 130"
 	job_run "$own" XDG_CACHE_HOME="$cache" -- --no-color job 11950
 	need "sq job, failed since: ! before it, its age, the note" eval 'rc_is 0 && has "!16/64G 2m ago" && has "sstat failed since that reading"'
-	snap_put "$cache" 10 "11950 ok $((16 * GiB)) 301"
+	snap_put "$cache" 10 "11950 ok $((16 * GiB)) 310"
 	job_run "$own" XDG_CACHE_HOME="$cache" -- --no-color job 11950
 	need "sq job, too old: ?/64G now" eval 'rc_is 0 && has "?/64G now"'
-	snap_put "$cache" 10 "11950 failed $((16 * GiB)) 301"
+	snap_put "$cache" 10 "11950 failed $((16 * GiB)) 310"
 	job_run "$own" XDG_CACHE_HOME="$cache" -- --no-color job 11950
 	need "sq job, failed and too old: !/64G now" eval 'rc_is 0 && has "!/64G now"'
 }
