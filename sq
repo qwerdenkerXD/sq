@@ -1592,7 +1592,10 @@ jobmem_read() {   # jobmem_read BUDGET [-w]
 	# the first with the whole budget, the others each with what is left of
 	# it (job_limit: no more than sq job's deadline either); a job the budget
 	# does not reach (under 0.1 s left) is not asked and reads as a call that
-	# timed out.  memids "<id> TAB <rc>"; a line of \034 ends each call's stderr
+	# timed out.  memids "<id> TAB <rc>".  A newline ends each call's rows, and
+	# a newline and a line of \034 its stderr, so a call cut off in mid-line
+	# has nothing of the next one joined to its last line, and no state of the
+	# reading below crosses from one call to the next
 	: > "$tmp/memids"; : > "$tmp/sstat"; : > "$tmp/sstat.err"; : > "$tmp/memfrom"
 	while IFS= read -r id <&9; do        # on fd 9: the calls keep sq's stdin
 		if [ -s "$tmp/memids" ]; then
@@ -1605,7 +1608,7 @@ jobmem_read() {   # jobmem_read BUDGET [-w]
 		fi
 		collect -t "$lim" -a $w sstat sstat -n -p -a --noconvert -j "$id" -o JobID,TRESUsageInTot
 		memrc=$?
-		printf '\034\n' >> "$tmp/sstat.err"
+		printf '\n' >> "$tmp/sstat"; printf '\n\034\n' >> "$tmp/sstat.err"
 		printf '%s\t%s\n' "$id" "$memrc" >> "$tmp/memids"
 	done 9< "$tmp/memlists"
 	# A job reads "ok" with a complete row of its own (-p ends every

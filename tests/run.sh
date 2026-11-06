@@ -6741,6 +6741,7 @@ EOF
 c_round_classes() {
 	T_TITLE="what is a timeout and what a failed call: the line after a timeout that names no job reads late, whatever its words; couldn't get steps late; no steps late; by the exit, the rows; each after a good reading and with none"
 	local cache=$T_DIR/cache d base="@include $fixtures/jobmem-outcomes/sstat" want s=4001.batch l
+	local -a two_env=()
 	# one TEXT SEEDED WANT WHAT: 4001's cell, TEXT its call's whole answer
 	one() {
 		want=$3
@@ -6768,13 +6769,32 @@ c_round_classes() {
 		want=$3
 		rm -rf "$cache"; snap_put "$cache" 40 "4001 ok $((2 * GiB)) 40" "4002 ok $((2 * GiB)) 40"
 		d=$(mem_fixture jobmem-outcomes sstat "$base"); printf '%b\n' "$1" > "$d/sstat.4001"; printf '%b\n' "$2" > "$d/sstat.4002"
-		mem_run "$d" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+		mem_run "$d" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" "${two_env[@]}" -- --no-color
 		need "$4: $3 (got $(mem_of 4001) $(mem_of 4002))" eval 'rc_is 0 && [ "$(mem_of 4001) $(mem_of 4002)" = "$want" ]'
 	}
 	two "$(live_lines 4001.batch)" "$(conn_lines 4002.batch)" '~2/4G !2/4G' "timed out, then refused"
 	two "$(conn_lines 4001.batch)" "$(live_lines 4002.batch)" '!2/4G ~2/4G' "refused, then timed out"
 	two "$(live_lines 4001.batch)" "$(live_lines 4002.batch)" '~2/4G ~2/4G' "both timed out"
 	two "$row\n@stderr sstat: error: slurm_receive_msgs: [[fb2-bioinf]:6818] failed: Socket timed out on send/recv operation" "$(conn_lines 4002.batch)" '1/4G !2/4G' "a timeout at the end of one call arms nothing of the next"
+	# a call cut off in mid-line: nothing of the next one joins it.  What the next
+	# job prints first is most of its memory, so its loss would read as a figure
+	local half='@cut\nJobID=4001.batch; TRESUsageInTot=cpu=00:01:00,energy=0,fs/disk=0,mem=99' whole
+	whole="JobID=4002.batch; TRESUsageInTot=cpu=00:01:00,energy=0,fs/disk=0,mem=$((3 * GiB)),pages=0,vmem=0\nJobID=4002.extern; TRESUsageInTot=cpu=00:01:00,energy=0,fs/disk=0,mem=4096,pages=0,vmem=0"
+	two "$half\n@exit 137" "$whole" '~2/4G 3/4G' "a call killed in mid-row: the next job's first row stands"
+	two "$half\n@exit 139" "$whole" '!2/4G 3/4G' "a call crashed in mid-row: the same"
+	two "$row\n@cut\nJobID=4001.batch; TRESUsageInTot=cpu=00:01:00,energy=0,fs/disk=0,mem=99\n@exit 137" "$(conn_lines 4002.batch)" '~2/4G !2/4G' "a killed call's rows read as none, its neighbour by its own line"
+	# stderr that ends in mid-line, which only a sstat of its own can print: the
+	# end of a call disarms all the same.  sstat.4001 is never read
+	local sstat_bin=$T_DIR/sstatbin; mkdir -p "$sstat_bin"
+	cat > "$sstat_bin/sstat" <<EOF
+#!/usr/bin/env bash
+case " \$* " in *" -j 4001 "*) printf %s 'sstat: error: slurm_receive_msgs: [[fb2-bioinf]:6818] failed: Socket timed out on send/recv operation' >&2; exit 0 ;; esac
+exec "$here/bin/sstat" "\$@"
+EOF
+	chmod +x "$sstat_bin/sstat"
+	two_env=(PATH="$sstat_bin:$here/bin:$PATH")
+	two "" "$(conn_lines 4002.batch)" '~2/4G !2/4G' "a timeout with no newline at the end of a call arms nothing of the next"
+	two_env=()
 	one "@stderr sstat: error: couldn't get steps for job 4001" good '~2/4G' "couldn't get steps: no answer, after a reading"
 	one "@stderr sstat: error: couldn't get steps for job 4001" none '?/4G' "... with none"
 	one "@stderr sstat: error: No steps running for job 4001" good '~2/4G' "no steps: no answer, the reading stands"
