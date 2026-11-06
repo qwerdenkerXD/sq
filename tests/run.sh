@@ -6339,7 +6339,129 @@ live_lines() {
 		'@stderr sstat: error: slurm_job_step_stat: unknown return given from fb2-bioinf: 9001 rc = Communication connection failure' \
 		"@stderr sstat: error: problem getting step_layout for StepId=$1: Communication connection failure"
 }
+# the same step with no timeout before it: a node refusing, by the same path
+conn_lines() {
+	printf '%s\\n' '@stderr sstat: error: slurm_job_step_stat: unknown return given from fb2-bioinf: 9001 rc = Communication connection failure' \
+		"@stderr sstat: error: problem getting step_layout for StepId=$1: Communication connection failure"
+}
+# slurm_receive_msgs on a connection the far side closed: it names no job and no timeout
+zero_lines() { printf '%s\\n' '@stderr sstat: error: slurm_receive_msgs: [[fb2-bioinf]:6818] failed: Zero Bytes were transmitted or received'; conn_lines "$1"; }
+# a job's own line with a reason of its own
+real_lines() {
+	printf '%s\\n' "@stderr sstat: error: slurm_job_step_stat: there was an error with the request to fb2-bioinf rc = $2" \
+		"@stderr sstat: error: problem getting step_layout for StepId=$1: $2"
+}
 memuse_of() { gawk -F '\t' -v id="$2" '$1 == id' "$1/sq/memreadings" 2>/dev/null; }   # memuse_of CACHE ID: its line
+c_round_classes() {
+	T_TITLE="what is a timeout and what a failed call: the line after a timeout that names no job reads late, whatever its words; couldn't get steps late; no steps late; by the exit, the rows; each after a good reading and with none"
+	local cache=$T_DIR/cache d base="@include $fixtures/jobmem-outcomes/sstat" want s=4001.batch l
+	# one TEXT SEEDED WANT WHAT: 4001's cell, TEXT its call's whole answer
+	one() {
+		want=$3
+		rm -rf "$cache"; mkdir -p "$cache/sq"; [ "$2" = none ] || snap_put "$cache" 40 "4001 ok $((2 * GiB)) 40"
+		d=$(mem_fixture jobmem-outcomes sstat "$base"); printf '%b\n' "$1" > "$d/sstat.4001"
+		mem_run "$d" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+		need "$4: rc 0, stderr empty, $3 (got $(mem_of 4001))" eval 'rc_is 0 && err_empty && [ "$(mem_of 4001)" = "$want" ] && [ "$(ls -A "$cache/sq" | grep -c memreadings.run)" = 0 ]'
+	}
+	row='JobID=4001.extern; TRESUsageInTot=cpu=00:01:00,energy=0,fs/disk=0,mem=1073741824,pages=0,vmem=0'
+	l=$(live_lines $s)
+	one "$l" good '~2/4G' "the live three lines, exit 0, after a reading"
+	one "$l" none '?/4G'  "... with none"
+	one "$row\n$l" good '~2/4G' "... another step of the job has a row"
+	one "$(live_lines 4001.extern)$(live_lines $s)" good '~2/4G' "two steps, both timed out"
+	one "$(live_lines 4001.extern)$(real_lines $s 'Protocol authentication error')" good '!2/4G' "a timeout and a real failure on one job: failed"
+	one "$(conn_lines $s)" good '!2/4G' "the same job line with no timeout before it: failed"
+	one "$(conn_lines $s)" none '!/4G' "... with none"
+	one "$(zero_lines $s)" good '!2/4G' "Zero Bytes, no timeout before it: failed"
+	one "$(real_lines $s 'Connection refused')" good '!2/4G' "a connect failure with no timeout: failed"
+	one "@stderr sstat: error: slurm_receive_msgs: [[fb2-bioinf]:6818] failed: Connection timed out\n$(conn_lines $s)" good '~2/4G' "timed out in another word"
+	one "@stderr sstat: error: slurm_receive_msgs: [[fb2-bioinf]:6818] failed: Socket timed out on send/recv operation\n@stderr sstat: error: No steps running for job 4001\n$(real_lines $s 'Access/permission denied')" good '!2/4G' "No steps running disarms"
+	one "@stderr sstat: error: problem getting step_layout for StepId=9999.0: Socket timed out\n$(conn_lines $s)" good '!2/4G' "a line naming any job disarms"
+	# two jobs, one node, each its own call: the order tells them apart, not the node
+	two() {   # two TEXT-4001 TEXT-4002 WANT WHAT
+		want=$3
+		rm -rf "$cache"; snap_put "$cache" 40 "4001 ok $((2 * GiB)) 40" "4002 ok $((2 * GiB)) 40"
+		d=$(mem_fixture jobmem-outcomes sstat "$base"); printf '%b\n' "$1" > "$d/sstat.4001"; printf '%b\n' "$2" > "$d/sstat.4002"
+		mem_run "$d" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+		need "$4: $3 (got $(mem_of 4001) $(mem_of 4002))" eval 'rc_is 0 && [ "$(mem_of 4001) $(mem_of 4002)" = "$want" ]'
+	}
+	two "$(live_lines 4001.batch)" "$(conn_lines 4002.batch)" '~2/4G !2/4G' "timed out, then refused"
+	two "$(conn_lines 4001.batch)" "$(live_lines 4002.batch)" '!2/4G ~2/4G' "refused, then timed out"
+	two "$(live_lines 4001.batch)" "$(live_lines 4002.batch)" '~2/4G ~2/4G' "both timed out"
+	two "$row\n@stderr sstat: error: slurm_receive_msgs: [[fb2-bioinf]:6818] failed: Socket timed out on send/recv operation" "$(conn_lines 4002.batch)" '1/4G !2/4G' "a timeout at the end of one call arms nothing of the next"
+	one "@stderr sstat: error: couldn't get steps for job 4001" good '~2/4G' "couldn't get steps: no answer, after a reading"
+	one "@stderr sstat: error: couldn't get steps for job 4001" none '?/4G' "... with none"
+	one "@stderr sstat: error: No steps running for job 4001" good '~2/4G' "no steps: no answer, the reading stands"
+	one "@stderr sstat: error: No steps running for job 4001" none '?/4G' "... with none, no line"
+	need "... no line for it" eval '[ -z "$(memuse_of "$cache" 4001)" ]'
+	one "" good '~2/4G' "nothing at all: the same"
+	one "$l@exit 1" good '~2/4G' "a timeout outweighs the exit, should sstat ever give one"
+	one "@exit 1" good '!2/4G' "a non-zero exit, after a reading"
+	one "@exit 1" none '!/4G' "... with none"
+	one "@signal 11" good '!2/4G' "sstat crashed"
+	one "@signal 9" good '~2/4G' "sstat killed: no answer"
+	one "@signal 9" none '?/4G' "... with none"
+	one "JobID=4001.batch; TRESUsageInTot=cpu=00:01:00,energy=0,pages=0" good '!2/4G' "rows with no mem=, after a reading"
+	one "$row\n@stderr sstat: error: slurm_job_step_stat: there was an error with the request to fb2-bioinf rc = Socket timed out on send/recv operation" good '1/4G' "a timeout line with no job line after it: the rows read"
+	one "$row\n@stderr sstat: error: problem getting step_layout for StepId=9999.0: Communication connection failure" good '1/4G' "a line naming no job asked for: read as ever"
+	return 0
+}
+# a bash startup file, BASH_ENV: printf's %(%s)T reads the epoch in SQ_FAKE_NOW
+pin_epoch_env() {
+	printf '. %q\n' "$work/wait.bash" > "$T_DIR/pin.bash"
+	cat >> "$T_DIR/pin.bash" <<'PIN'
+printf() {
+	case $* in
+		*%\(*\)T*) if [ "${FUNCNAME[1]:-}" = jobmem_publish ] && [ -n "${SQ_FAKE_END:-}" ]; then builtin printf -v "$2" '%s' "$SQ_FAKE_END"
+		           else builtin printf -v "$2" '%s' "$SQ_FAKE_NOW"; fi ;;
+		*) builtin printf "$@" ;;
+	esac
+}
+PIN
+	printf 'BASH_ENV=%s' "$T_DIR/pin.bash"
+}
+c_round_age() {
+	T_TITLE="a reading's age, on sq's own clock pinned: 29 s plain, 30 s ~, 299 s ~, 300 s ?; failed since: ! before it to 299 s, then in its place; due at 30 s either side of now; a reading ahead reads as of the moment, its age 0"
+	local cache=$T_DIR/cache snap=$T_DIR/cache/sq/memreadings now=1800000000 bash_env d
+	bash_env=$(pin_epoch_env)
+	snap1() {   # snap1 SAID READ-AGE
+		mkdir -p "$cache/sq"; printf '%s\n11898\t%s\t%s\t%s\n' "$((now - 5))" "$1" "$GiB" "$((now - $2))" > "$snap"
+	}
+	cell() {
+		local want=$3
+		snap1 "$1" "$2"
+		mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" SQ_FAKE_NOW=$now "$bash_env" -- --no-color
+		need "$1, $2 s old: $3 (got $(mem_of 11898)), no call" eval 'rc_is 0 && [ "$(mem_of 11898)" = "$want" ] && [ "$(calls sstat)" -eq 0 ]'
+	}
+	# line 1, the round's, 5 s back, so nothing is due: a read of any age can stand
+	cell ok 5 '1/32G'; cell ok 29 '1/32G'; cell ok 30 '~1/32G'; cell ok 299 '~1/32G'; cell ok 300 '?/32G'; cell ok 5000 '?/32G'
+	cell failed 30 '!1/32G'; cell failed 299 '!1/32G'; cell failed 300 '!/32G'
+	# sq job's words
+	due() {   # due AGE WANT-CALLS
+		mkdir -p "$cache/sq"; printf '%s\n11898\tok\t%s\t%s\n' "$((now - $1))" "$GiB" "$((now - $1))" > "$snap"
+		mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" SQ_FAKE_NOW=$now "$bash_env" -- --no-color
+		local want=$2
+		need "a round $1 s old: $2 sstat calls" eval 'rc_is 0 && [ "$(calls sstat)" -eq "$want" ]'
+	}
+	due 29 0; due 30 8
+	# a snapshot from the future: a clock stepped back, another host, up to 29 s; from 30 no snapshot
+	ahead() {   # ahead SECONDS WANT WANT-CALLS
+		local want=$2 calls=$3
+		mkdir -p "$cache/sq"; printf '%s\n11898\tok\t%s\t%s\n' "$((now + $1))" "$GiB" "$((now + $1))" > "$snap"
+		mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" SQ_FAKE_NOW=$now "$bash_env" -- --no-color
+		need "a snapshot $1 s ahead: $2, $3 sstat calls, its reading of the moment" eval 'rc_is 0 && [ "$(mem_of 11898)" = "$want" ] && [ "$(calls sstat)" -eq "$calls" ]'
+	}
+	ahead 2 1/32G 0; ahead 29 1/32G 0; ahead 30 31/32G 8
+	# the clock stepped back during a round: its end before its start
+	rm -f "$snap"
+	mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" SQ_FAKE_NOW=$now SQ_FAKE_END=$((now - 5)) "$bash_env" -- --no-color
+	need "a clock stepped back during the round: the readings stand" eval 'rc_is 0 && [ "$(mem_of 11898)" = 31/32G ] && [ "$(head -n 1 "$snap")" = "$now" ]'
+	# sq job: a reading ahead has age 0, no "- ago"
+	local own=$T_DIR/fx-own; mkdir -p "$own"; cp "$fixtures/sqjob/running-own"/* "$own/"
+	printf '%s\n11950\tfailed\t%s\t%s\n' "$((now + 5))" "$GiB" "$((now + 5))" > "$snap"
+	job_run "$own" XDG_CACHE_HOME="$cache" SQ_FAKE_NOW=$now "$bash_env" -- --no-color job 11950
+	need "a failed reading ahead, sq job: its age 0 s, no -" eval 'rc_is 0 && has "!1/64G 0s ago" && lacks "- ago"'
+}
 c_round_rotate() {
 	T_TITLE="one sstat a job, and a round that does not reach them all starts the next where it stopped: jobs that never answer do not hold the others back; a round's results are written whatever it reached"
 	local cache=$T_DIR/cache snap=$T_DIR/cache/sq/memreadings d id fr
@@ -6363,6 +6485,62 @@ c_round_rotate() {
 	mem_run "$d" "$fr" XDG_CACHE_HOME="$cache" -- --no-color
 	need "a stop at 11902 is the start of the next round, ahead of the two with the oldest readings" eval 'rc_is 0 && sstat_asked 11902 11903 11904'
 	need "... three late jobs of old readings did not take its place" eval '[ "$(cut -f3 <<< "$(memuse_of "$cache" 11902)")" != "" ] && [ "$(cut -f3 <<< "$(memuse_of "$cache" 11895)")" = "$GiB" ]'
+}
+c_round_screens() {
+	T_TITLE="the marks on every form: decimal, whole, allocation alone, a cell with no padding to give; a folded array; COMPACT keeps an older reading at risk; sq job's words: its age, ! and its note, too old"
+	local cache=$T_DIR/cache d own
+	# form b, whole, a
+	snap_put "$cache" 10 "11898 ok $((30 * GiB)) 40" "11904 failed $((8 * GiB)) 40" "11902 failed 0 -" "11903 ok $((2 * GiB)) 400" "11906 ok $((700 * GiB)) 40"
+	mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --color
+	need "older ~30/32G, its band's colour (93 %: red), the mark dim" row_has 11898 "$ESC[2m~$ESC[0m$ESC[31m30/32G$ESC[0m"
+	need "failed since: a red ! before it, its band's colour" row_has 11904 "$ESC[31m!$ESC[0m$ESC[32m8/16G$ESC[0m"
+	need "failed, no reading: !/64G as ever" row_has 11902 "$ESC[31m!$ESC[0m/64G"
+	need "too old: ?/15.2G" row_has 11903 "$ESC[2m?$ESC[0m/15.2G"
+	need "a cell with no padding left (700 of 64): one wider, the mark before it" row_has 11906 "$ESC[2m~$ESC[0m$ESC[1;31m700/64G$ESC[0m"
+	mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+	need "plain: the marks alone carry it" eval '[ "$(mem_of 11898) $(mem_of 11904) $(mem_of 11902) $(mem_of 11903)" = "~30/32G !8/16G !/64G ?/15.2G" ]'
+	# the whole form, then form a, on a screen; no call while the snapshot is fresh
+	forms() { snap_put "$cache" 10 "5007 ok 16000000000 40" "5004 ok 16000000000 40" "5006 ok $GiB 400"; }
+	forms; mem_run jobmem-forms SQ_WIDTH=70 COLUMNS=70 LINES=30 XDG_CACHE_HOME="$cache" -- --color
+	need "70 columns on a screen: whole numbers, the mark in the padding, no call" eval '
+		rc_is 0 && [ "$(calls sstat)" = 0 ] && row_has 5007 " $ESC[2m~$ESC[0m$ESC[31m14/15G$ESC[0m" && row_has 5004 " $ESC[2m~$ESC[0m$ESC[31m14/16G$ESC[0m" && row_has 5006 "$ESC[2m?$ESC[0m/1.5G"'
+	forms; mem_run jobmem-forms SQ_WIDTH=64 COLUMNS=64 LINES=30 XDG_CACHE_HOME="$cache" -- --color
+	need "64 columns on a screen: form a, the mark before the allocation" eval '
+		rc_is 0 && row_has 5007 "$ESC[2m~$ESC[0m$ESC[31m15G$ESC[0m" && row_has 5004 "$ESC[2m~$ESC[0m$ESC[31m16G$ESC[0m" && row_has 5006 "$ESC[2m?$ESC[0m1.5G"'
+	# COMPACT: an older reading keeps a job at risk
+	snap_put "$cache" 10 "11898 ok 33260224512 40" "11904 ok 17884241920 40" "11905 ok 7911325696 40" "11895 ok 89335316480 40"
+	mem_run jobmem SQ_WIDTH=100 SQ_HEIGHT=16 XDG_CACHE_HOME="$cache" -- --color --compact
+	need "COMPACT: older readings at risk stay, as readings of the moment" eval 'rc_is 0 && [ "$(row_first_fields queue | grep -v "^…" | paste -sd" ")" = "11912 11895 11898 11904 11905" ]'
+	snap_put "$cache" 10 "11898 ok 33260224512 400" "11904 ok 17884241920 400" "11905 ok 7911325696 400" "11895 ok 89335316480 400"
+	mem_run jobmem SQ_WIDTH=100 SQ_HEIGHT=16 XDG_CACHE_HOME="$cache" -- --color --compact
+	need "... too old: no reading, no risk" eval 'rc_is 0 && [ "$(row_first_fields queue | grep -v "^…" | paste -sd" ")" != "11912 11895 11898 11904 11905" ]'
+	# a folded array: the sum of what can be shown, the strongest mark
+	arr() { rm -rf "$cache"; snap_put "$cache" 10 "$@"; mem_run jobmem-arrays XDG_CACHE_HOME="$cache" -- --color; }
+	arr "6001 ok $GiB 10" "6002 ok 4080218931 10" "6000 ok 0 40"
+	need "a folded array, one task older: ~, the sum" row_has "6000_[0-2]" "$ESC[2m~$ESC[0m$ESC[31m4.8/12G$ESC[0m"
+	arr "6001 ok $GiB 40" "6002 failed 4080218931 40" "6000 ok 0 10"
+	need "one task older, one failed since: !" row_has "6000_[0-2]" "$ESC[31m!$ESC[0m$ESC[31m4.8/12G$ESC[0m"
+	arr "6001 failed $GiB 40" "6002 ok 4080218931 40" "6000 ok 0 10"
+	need "the same, the failed task first: !, whichever came last" row_has "6000_[0-2]" "$ESC[31m!$ESC[0m$ESC[31m4.8/12G$ESC[0m"
+	arr "6001 ok $GiB 10" "6002 ok 4080218931 10" "6000 failed 0 -"
+	need "one task failed with no reading, the others of the moment: as ever, no mark" row_has "6000_[0-2]" "$ESC[31m4.8/8G$ESC[0m"
+	arr "6101 ok $GiB 400" "6100 failed $GiB 400"
+	need "all too old, one failed: !" row_has "6100_[0-1]" "$ESC[31m!$ESC[0m/8G"
+	arr "6101 ok $GiB 400" "6100 ok $GiB 400"
+	need "all too old: ?" row_has "6100_[0-1]" "$ESC[2m?$ESC[0m/8G"
+	own=$T_DIR/fx-own; mkdir -p "$own"; cp "$fixtures/sqjob/running-own"/* "$own/"
+	snap_put "$cache" 10 "11950 ok $((16 * GiB)) 95"
+	job_run "$own" XDG_CACHE_HOME="$cache" -- --no-color job 11950
+	need "sq job, older: its age for now" eval 'rc_is 0 && has "16/64G 1m ago" && lacks " now"'
+	snap_put "$cache" 10 "11950 failed $((16 * GiB)) 125"
+	job_run "$own" XDG_CACHE_HOME="$cache" -- --no-color job 11950
+	need "sq job, failed since: ! before it, its age, the note" eval 'rc_is 0 && has "!16/64G 2m ago" && has "sstat failed since that reading"'
+	snap_put "$cache" 10 "11950 ok $((16 * GiB)) 301"
+	job_run "$own" XDG_CACHE_HOME="$cache" -- --no-color job 11950
+	need "sq job, too old: ?/64G now" eval 'rc_is 0 && has "?/64G now"'
+	snap_put "$cache" 10 "11950 failed $((16 * GiB)) 301"
+	job_run "$own" XDG_CACHE_HOME="$cache" -- --no-color job 11950
+	need "sq job, failed and too old: !/64G now" eval 'rc_is 0 && has "!/64G now"'
 }
 c_memalloc_screens() {
 	T_TITLE="the accepted MEMALLOC screens byte for byte, clock aside: totals as fsill and as nobody in a pipe, a failed call marked, whole numbers for all and own form a in the unit rule on an 80-column screen"
@@ -13520,7 +13698,7 @@ cases=(
 	exit_labels exit_compact exit_garbage exit_fallback exit_unread exit_edges job_exit_unread log_exit_unread exit_docs
 	nodes_dup_apart nodes_dup_adjacent nodes_dup_digest nodes_dup_drained node_one_dup nodes_dup_compact nodes_dup_cntrl nodes_dup_unreadable nodes_dup_differ
 	jobmem_screens jobmem_gates jobmem_throttle jobmem_outcomes jobmem_forms jobmem_compact_arrays
-	jobmem_lists round_rotate memalloc_screens memalloc_call memalloc_fail memalloc_fold memalloc_narrow memalloc_floor_M
+	jobmem_lists round_classes round_age round_rotate round_screens memalloc_screens memalloc_call memalloc_fail memalloc_fold memalloc_narrow memalloc_floor_M
 	sub_dispatch sub_stray log_follow log_now log_not_regular log_syntax log_paths log_not_utf8 log_stream
 	job_screens job_contract job_select job_branches job_own job_notes job_pss job_sources
 	why_screens why_clock_step why_calls why_tail why_tail_file why_not_utf8 why_ctl_o job_passes why_tail_hung clock_frozen clock_fail_read clock_inventory clock_at why_forged why_nodes_json why_nodes_figures why_pending why_dep

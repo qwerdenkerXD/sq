@@ -713,7 +713,8 @@ function cells(a, u, tot, wd, hue, uhue,   na, nu, i, x) {
 # (one below 10 keeps its decimal), and every use is cut to a whole number,
 # with no guard: 7.66 of 15.23 is 7/15G, 7.7 of 16 is 7/16G, under 1G is 0,
 # and 15/15G at 99 % leaves the rest to the colour.  MARK ("?" no reading,
-# "!" a failed one) stands in for the use.
+# "!" a failed one) stands in for the use.  A reading that is not the last
+# word (mem_shown) keeps its figures, with its own mark before them.
 function memnum(x,   s) {
   if (x >= 9.95) return sprintf("%d", int(x + 0.5))
   s = sprintf("%.1f", x); sub(/[.]0$/, "", s); return s
@@ -748,12 +749,19 @@ function memcell(used_bytes, alloc_mb, mark, whole,   unit, mb_per_unit, alloc_s
 }
 function memcolour(p) { return (p >= 100) ? "1;31" : (p >= 90) ? "31" : (p >= 70) ? "33" : "32" }
 # JOBMEM readings: the lines of memread, "<id> TAB
-# ok|older|faulted|failed|none TAB <bytes> TAB <age>", into job_outcome and
-# job_bytes, by unique job id
+# ok|older|faulted|failed|none TAB <bytes> TAB <age>", into job_outcome,
+# job_bytes and job_age, by unique job id
 function mem_load(file,   ln, mf) {
-  while ((getline ln < file) > 0) { split(ln, mf, "\t"); job_outcome[mf[1]] = mf[2]; job_bytes[mf[1]] = mf[3] + 0 }
+  while ((getline ln < file) > 0) {
+    split(ln, mf, "\t"); job_outcome[mf[1]] = mf[2]; job_bytes[mf[1]] = mf[3] + 0; job_age[mf[1]] = mf[4] + 0
+  }
   close(file)
 }
+# does this outcome have a reading to show, and what stands before it: "~" an
+# older reading, "!" a failed round since it, nothing: the last word
+function mem_shown(o) { return o == "ok" || o == "older" || o == "faulted" }
+function mem_ahead(o) { return (o == "faulted") ? "!" : (o == "older") ? "~" : "" }
+function mem_ahead_hue(mark) { return (mark == "!") ? "31" : "2" }
 # what a running job of the caller reads, by its unique id, its allocation in
 # MB and its node count: "failed" when the allocation call failed, else the
 # outcome of the reading where it is measured (an allocation, one node) and in
@@ -2455,9 +2463,12 @@ function eff_job(c, q, r,   reading, use_pct, mark, cell, at) {
   if (!(c in DONE)) {
     if (!OWN || c != "R") return
     reading = mem_outcome(raw, ALLOC, NODES)
-    if (reading == "ok") {
+    if (mem_shown(reading)) {
       use_pct = job_bytes[raw] / (ALLOC * 1048576) * 100
-      line("eff", memline(use_pct, memcolour(use_pct), trim(memcell(job_bytes[raw], ALLOC, "", 0)) " now"))
+      cell = trim(memcell(job_bytes[raw], ALLOC, "", 0))
+      if (reading == "faulted") cell = paint(mem_ahead_hue("!"), "!") cell
+      line("eff", memline(use_pct, memcolour(use_pct), cell (reading == "ok" ? " now" : " " ago(job_age[raw]) " ago")))
+      if (reading == "faulted") note("eff", "sstat failed since that reading")
     } else {                                   # the mark, dim (no reading) or red (failed)
       mark = (reading == "failed") ? "!" : "?"
       cell = (ALLOC > 0) ? trim(memcell(0, ALLOC, mark, 0)) : mark; at = index(cell, mark)
@@ -6507,6 +6518,12 @@ function fid(g) {
   return (gcnt[g] > 1) ? sprintf("%s_[%s] ×%d", gbase2[g], compress(gtsk[g]), gcnt[g]) \
                        : gid1[g] (gw2[g] > 1 ? " ×" gw2[g] : "")   # gcnt, not gw2, gates the rebuild
 }
+# a mark before the reading in a cell: in a space of its padding where it has one,
+# so nothing moves under watch
+function mem_marked(text, mark,   at) {
+  at = match(text, /[^ ]/)
+  return (at > 1) ? substr(text, 1, at - 2) mark substr(text, at) : mark text
+}
 function fexit(g, cap) { return exset(gex[g], cap) (gcxl[g] == "" ? "" : " by " gcxl[g]) }
 # a finished cell of column i narrowed to wd, before the plain right cut
 function fcut(i, x, wd) { return (i == 1) ? idform(x, wd) : (i == 4) ? excut(x, wd) : x }
@@ -6514,13 +6531,16 @@ function fcut(i, x, wd) { return (i == 1) ? idform(x, wd) : (i == 4) ? excut(x, 
 # COMPACT keeps own rows at risk longest: 0 from 90 %, 1 from 70 %, 2 the rest
 function memband(g) { return !(g in grp_worst_pct) ? 2 : (grp_worst_pct[g] >= 90) ? 0 : (grp_worst_pct[g] >= 70) ? 1 : 2 }
 # raw row r into its (folded) group g: readings add up, the colour is the
-# fullest task, a failed task counts only while no task has a reading
+# fullest task, a failed task counts only while no task has a reading, and the
+# mark before the readings is the strongest of theirs
 function memadd(g, r,   p) {
   if (!(r in row_outcome)) return
   grp_own[g] = 1
   if (row_alloc_mb[r] > 0) grp_alloc_mb[g] += row_alloc_mb[r]; else grp_alloc_unknown[g] = 1
   if (row_outcome[r] == "failed") grp_failed[g] = 1
-  if (row_outcome[r] == "ok") {
+  if (mem_shown(row_outcome[r])) {
+    p = mem_ahead(row_outcome[r])
+    if (grp_ahead[g] != "!" && p != "") grp_ahead[g] = p
     grp_read_bytes[g] += row_bytes[r]; grp_read_alloc_mb[g] += row_alloc_mb[r]
     p = row_bytes[r] / (row_alloc_mb[r] * 1048576) * 100
     if (!(g in grp_worst_pct) || p > grp_worst_pct[g]) grp_worst_pct[g] = p
@@ -6528,16 +6548,23 @@ function memadd(g, r,   p) {
 }
 # the text of group g in a form ("decimal", "whole": form b; "alloc": form a,
 # the allocation as the whole form b prints it, as other rows print a total)
-# and the same text coloured: the number in its band, or the mark dim (no
-# reading) or red (failed) outside the escape of what follows it
-function memform_cell(g, form,   mark, markcolour, colour, text, at) {
+# and the same text coloured: the number in its band, a mark before it dim or
+# red, or the mark dim (no reading) or red (failed) outside the escape of what
+# follows it
+function memform_cell(g, form,   mark, markcolour, colour, text, at, ahead) {
   mark = (g in grp_worst_pct) ? "" : grp_failed[g] ? "!" : "?"
   markcolour = (mark == "!") ? "31" : "2"
   if (mark == "") {
     colour = memcolour(grp_worst_pct[g])
     text = (form == "alloc") ? memsize(grp_read_alloc_mb[g], 1) \
          : memcell(grp_read_bytes[g], grp_read_alloc_mb[g], "", form == "whole")
-    cell_text[g, form] = text; cell_coloured[g, form] = e(colour) text e("0")
+    ahead = grp_ahead[g]
+    if (ahead == "") { cell_text[g, form] = text; cell_coloured[g, form] = e(colour) text e("0") }
+    else {
+      text = mem_marked(text, ahead); at = index(text, ahead)
+      cell_text[g, form] = text
+      cell_coloured[g, form] = substr(text, 1, at - 1) e(mem_ahead_hue(ahead)) ahead e("0") e(colour) substr(text, at + 1) e("0")
+    }
   } else if (!grp_alloc_unknown[g] && grp_alloc_mb[g] > 0) {   # known: after the mark
     text = (form == "alloc") ? mark memsize(grp_alloc_mb[g], 1) : memcell(0, grp_alloc_mb[g], mark, form == "whole")
     at = index(text, mark)
