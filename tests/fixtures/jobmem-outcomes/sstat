@@ -1,4 +1,4 @@
-# sstat -j 4001,4002,4003,4004,4005,4006,4011,4012, job by job as sstat loops: 4002's
+# sstat -j N for each of 4001 4002 4003 4004 4005 4006 4011 4012, as the stub cuts it, job by job: 4002's
 # second step failed on its node, 4003 has none yet, 4004's rows carry no mem=
 # (a gather plugin that reads none), and 4006's step comes twice, once for
 # -j 4005 (the array's id) and once for itself.  The last two lines name no

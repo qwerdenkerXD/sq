@@ -1,4 +1,4 @@
-# sstat -n -p -a --noconvert -j <fsill's running ids> -o JobID,TRESUsageInTot,
+# sstat -n -p -a --noconvert -j <one of fsill's running ids> -o JobID,TRESUsageInTot,
 # as 23.11.4 prints it (live format of job 11893): mem= in bytes, every row
 # ending in "|", errors on stderr, rc 0 always.  11902 has three steps (the
 # batch script, bwa-mem2 via srun, samtools sort), summed.

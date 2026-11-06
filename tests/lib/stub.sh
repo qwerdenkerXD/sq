@@ -21,10 +21,15 @@
 #                   record's A (-O JobID is %A) and tres-alloc from its
 #                   tres_alloc, else N/A, which Slurm prints for a job without
 #                   TRES and sq reads as no total.  A call that names jobs
-#                   (squeue --jobs=LIST, sacct -j LIST) reads <file>.LIST
+#                   (squeue --jobs=LIST, sacct -j LIST, sstat -j ID) reads <file>.LIST
 #                   instead where the fixture has one (squeue-all.11950,
 #                   sacct.11950,11958): two calls of one tool at once, which no
-#                   @step can tell apart, each get their own answer.  A
+#                   @step can tell apart, each get their own answer.  sstat -j
+#                   ID without a sstat.ID of its own reads sstat as that job's
+#                   call would print it: the records of that job, the @stderr
+#                   lines naming it (job N, StepId=N.), and a line naming no
+#                   job where the next line or record that names one is that
+#                   job's, or none follows.  A
 #                   fixture without scontrol-node answers scontrol -o show node
 #                   from its sinfo file, as the mirror call is answered: its
 #                   records alone, each node once (sinfo -N prints one record per
@@ -280,7 +285,7 @@ while [ $# -gt 0 ]; do
 		sstat:-a|sstat:--allsteps)   allsteps=1; shift_n=1 ;;
 		sstat:--noconvert)           noconvert=1; shift_n=1 ;;
 		sstat:-o|sstat:--format|sstat:--fields) take "$@"; cmd_o=$val ;;
-		sstat:-j|sstat:--jobs)       take "$@" ;;   # a filter: logged above, never applied
+		sstat:-j|sstat:--jobs)       take "$@"; jobs=$val ;;   # picks <file>.ID, if any, else filters it (below)
 
 		# scontrol as sq asks it: --json or -o, then show node (or nodes)
 		scontrol:-o|scontrol:--oneliner) noheader=1; shift_n=1 ;;
@@ -402,5 +407,6 @@ if [ -n "$sig" ]; then
 fi
 own_sinfo=0; [ ! -f "$SQSTUB_FIXTURE/sinfo" ] || own_sinfo=1
 [ $listed = 0 ] || export STUB_LIST=$nodelist
+[ "$tool" != sstat ] || [ -z "$jobs" ] || [ "$path" != "$SQSTUB_FIXTURE/sstat" ] || export STUB_ONEJOB=$jobs
 STUB_TOOL=$tool STUB_MODE=$mode STUB_FMT=$fmt STUB_DELIM=$delim STUB_TRAIL=$trail STUB_FIGROWS=$figrows STUB_OWN_SINFO=$own_sinfo \
 STUB_FILE=$path STUB_MIRROR=$mirror STUB_DERIVE=$derive STUB_CALL=$call STUB_RUN=$rundir LC_ALL=C exec gawk -f "$stubdir/json.awk" -f "$stubdir/render.awk"

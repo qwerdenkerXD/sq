@@ -248,7 +248,7 @@ mint_nonce() {
 # the dashboard's files or the tmp dir.
 tmp=
 make_tmp() { tmp=$(mktemp -d) || exit 1; }
-memtmp=                                         # the memuse snapshot being written
+memtmp=                                         # the snapshot of readings being written
 statetmp=                                       # the bell's state being written
 collect_pid= log_pids=                          # the clients collect -w and -b wait for;
                                                 # sq log's tail and its sentinel
@@ -334,10 +334,11 @@ unset $(exported_names 'SINFO_*' 'SACCT_*' 'SCONTROL_*') SLURM_JSON
 # bash: bash warns on an LC_ALL naming no installed locale, into NAME.tmo,
 # which reads as timeout's
 collect_timed='trap "exit 143" TERM; f=$1 c=$2; shift 2; now() { t=; if [ "$c" = uptime ]; then { read t x < /proc/uptime; } 2>/dev/null; case $t in *.??) t=${t%.*}${t#*.}0000 ;; *) t= ;; esac; else t=$(date +%s%6N 2>/dev/null); fi; }; now; s=$t; { ( exec "$@" 2>&3 3>&- ); r=$?; } 2>/dev/null; now; echo "$s $t" > "$f"; exit $r'
-collect() {   # collect [-t SECONDS] [-r] [-w|-b] NAME TOOL ARGS...: stdout into $tmp/NAME,
-	local limit=$tmo name how=fg timed=   # bounded by SECONDS, SQ_TIMEOUT's by default
+collect() {   # collect [-t SECONDS] [-r] [-a] [-w|-b] NAME TOOL ARGS...: stdout into $tmp/NAME
+	local limit=$tmo name how=fg timed= add=   # (-a: added to it), bounded by SECONDS, SQ_TIMEOUT's by default
 	[ "$1" != -t ] || { limit=$2; shift 2; }
 	[ "$1" != -r ] || { timed=1; shift; }
+	[ "$1" != -a ] || { add=1; shift; }
 	case $1 in -w) how=wait; shift ;; -b) how=bg; shift ;; esac
 	name=$1; shift
 	if [ -n "$timed" ]; then
@@ -346,10 +347,14 @@ collect() {   # collect [-t SECONDS] [-r] [-w|-b] NAME TOOL ARGS...: stdout into
 		set -- timeout $verbose -k 2 "$limit" sh -c 'exec "$@" 2>&3 3>&-' "$1" "$@"
 	fi
 	if [ $how = fg ]; then
-		{ "$@" > "$tmp/$name" 3> "$tmp/$name.err" 2> "$tmp/$name.tmo"; } 2>/dev/null
+		if [ -n "$add" ]; then { "$@" >> "$tmp/$name" 3>> "$tmp/$name.err" 2>> "$tmp/$name.tmo"; } 2>/dev/null
+		else { "$@" > "$tmp/$name" 3> "$tmp/$name.err" 2> "$tmp/$name.tmo"; } 2>/dev/null
+		fi
 		return
 	fi
-	{ "$@" > "$tmp/$name" 3> "$tmp/$name.err" 2> "$tmp/$name.tmo" & } 2>/dev/null
+	if [ -n "$add" ]; then { "$@" >> "$tmp/$name" 3>> "$tmp/$name.err" 2>> "$tmp/$name.tmo" & } 2>/dev/null
+	else { "$@" > "$tmp/$name" 3> "$tmp/$name.err" 2> "$tmp/$name.tmo" & } 2>/dev/null
+	fi
 	collect_bg[$name]=$!; collect_pid="$collect_pid${collect_pid:+ }$!"; collect_inflight
 	[ $how = bg ] || collect_join "$name"
 }
@@ -742,15 +747,16 @@ function memcell(used_bytes, alloc_mb, mark, whole,   unit, mb_per_unit, alloc_s
   return sprintf("%*s", pad, used) "/" alloc_shown unit
 }
 function memcolour(p) { return (p >= 100) ? "1;31" : (p >= 90) ? "31" : (p >= 70) ? "33" : "32" }
-# JOBMEM readings: the snapshot lines, "<id> TAB ok|none|failed TAB
-# <bytes>", into job_outcome and job_bytes, by unique job id
+# JOBMEM readings: the lines of memread, "<id> TAB
+# ok|older|faulted|failed|none TAB <bytes> TAB <age>", into job_outcome and
+# job_bytes, by unique job id
 function mem_load(file,   ln, mf) {
   while ((getline ln < file) > 0) { split(ln, mf, "\t"); job_outcome[mf[1]] = mf[2]; job_bytes[mf[1]] = mf[3] + 0 }
   close(file)
 }
 # what a running job of the caller reads, by its unique id, its allocation in
 # MB and its node count: "failed" when the allocation call failed, else the
-# snapshot outcome where it is measured (an allocation, one node) and in
+# outcome of the reading where it is measured (an allocation, one node) and in
 # the snapshot (not started since), else "none"
 function mem_outcome(id, alloc_mb, nodes) {
   if (memfail) return "failed"
@@ -1365,15 +1371,27 @@ gawk_locale() {   # the locale gawk runs in, into gloc
 # job of the caller's, unfiltered by the screen's filters, on every refresh
 # (cheap, and it must match this refresh), and sstat's reading of the running
 # ones that have an allocation and one node (sstat answers only a job's owner,
-# and a multi-node reading is not measured): one call for all of them, at most
-# every 30 s, whatever the filters, so every sq of a user's shares it, sq job
-# too.  The last call's result is a snapshot in memuse beside the bell's
-# state: the epoch of the call, then "<id> TAB ok|none|failed TAB <bytes>".
+# and a multi-node reading is not measured): one round for all of them, one
+# `sstat -j` a job, whatever the filters, so every sq of a user's shares it,
+# sq job too.  A round starts memfresh seconds after the last one's end at the
+# soonest, so a slow job's sstat runs at most d in d + 30, never back to back.
+# The rounds' results are a snapshot in memreadings beside the bell's state:
+#   <epoch the last round ended> [TAB <the id the next round starts from>]
+#   <id> TAB ok|failed TAB <bytes> TAB <epoch the reading's round started>
+#   ok      bytes is that round's reading
+#   failed  the last round that could tell failed for this job; bytes and
+#           epoch are its last good reading, 0 0 with none
+# A job a round got no answer about (late) keeps its line, or has none.  The
+# file is memreadings, not the memuse of builds before: they read each other's
+# as garbled, and neither is any use to the other.
 # For gawk: $tmp/memalloc "<id> TAB <state> TAB <MB> TAB <nodes>",
-# $tmp/memread the snapshot's job lines, memfail=1 when the allocation call
-# failed (every own running row then reads "!").  myuid is the caller's uid,
-# set by whoever calls these.
+# $tmp/memread "<id> TAB ok|older|faulted|failed|none TAB <bytes> TAB <age>"
+# (jobmem_judge), memfail=1 when the allocation call failed (every own running
+# row then reads "!").  myuid is the caller's uid, set by whoever calls these.
 memfail=0 myuid=
+memfile=memreadings        # the snapshot
+memfresh=30                # s: a round this far from now is due, a reading this old reads as older
+memkeep=300                # s: a reading this old is no longer shown
 # The directory sq keeps its state in, the bell's and the snapshot's, into
 # VAR: XDG_CACHE_HOME/sq, but only when XDG_CACHE_HOME is absolute, as a
 # relative one would put the state wherever sq happens to run; else
@@ -1386,31 +1404,60 @@ cache_dir() {   # cache_dir VAR
 	esac
 	printf -v "$1" '%s' "$dir"
 }
-# the snapshot in use: whole and well-formed, and taken in the last 30 s, its
-# job lines into memread (rc 0); anything else (missing, garbled, from the
-# future) empties memread (rc 1), and is a call.  memdir is the snapshot's
-# directory, empty when there is none to use, memnow the epoch it is judged by
+# Reading the snapshot, for jobmem_judge and jobmem_merge: mem_head takes line
+# 1, whole, into mem_call (0: not a snapshot); mem_line a job line, whole, into
+# mem_id, mem_said, mem_bytes and mem_taken (0: not a job line)
+memreadings_awk='
+function mem_head(   f) {
+  if ($0 !~ /^[0-9]+(\t[0-9]+)?$/) return 0
+  split($0, f, "\t"); mem_call = f[1] + 0; return mem_call > 0
+}
+function mem_line(   f) {
+  if ($0 !~ /^[0-9]+\t(ok|failed)\t[0-9]+\t[0-9]+$/) return 0
+  split($0, f, "\t"); mem_id = f[1]; mem_said = f[2]; mem_bytes = f[3]; mem_taken = f[4] + 0
+  return mem_taken <= mem_call
+}
+'
+# what FILE, a snapshot, says now, its lines into memread: a reading younger
+# than memfresh is ok, one younger than memkeep older, or with a failed round
+# since it faulted; an older one is none, or failed where the last round failed.
+# A reading from the future (a clock stepped back, another host's) is of the
+# moment.  rc 0: whole, well-formed, and its round within memfresh of now; 3:
+# the same, but a round is due; else (missing, unreadable, garbled) nothing in
+# memread
+jobmem_judge() {   # jobmem_judge FILE
+	env LC_ALL=C gawk -v now="$memnow" -v fresh="$memfresh" -v keep="$memkeep" "$memreadings_awk"'
+		NR == 1 { if (!mem_head()) { bad = 1; exit } next }
+		!mem_line() { bad = 1; exit }
+		{	age = now - mem_taken; if (age < 0) age = 0
+			kept = (mem_taken > 0 && age < keep)
+			out = (mem_said == "failed") ? (kept ? "faulted" : "failed") \
+			    : !kept ? "none" : (age < fresh) ? "ok" : "older"
+			printf "%s\t%s\t%s\t%d\n", mem_id, out, kept ? mem_bytes : 0, age
+		}
+		END { d = now - mem_call; exit (NR == 0 || bad) ? 1 : (d >= fresh || -d >= fresh) ? 3 : 0 }' "$1" > "$tmp/memread" 2>/dev/null
+}
+# the snapshot in use, its job lines into memread as jobmem_judge says: rc 0
+# while no round is due; else rc 1, memread keeping what can still be shown.
+# memdir is the snapshot's directory, empty when there is none to use, memnow
+# the epoch it is judged by
 jobmem_snapshot() {
-	# No usable directory, or a memuse there that is no regular file,
+	local judged=1
+	# No usable directory, or a snapshot there that is no regular file,
 	# means a call on every run, silently, and nothing written
 	cache_dir memdir
 	[ -z "$memdir" ] || mkdir -p "$memdir" 2>/dev/null || memdir=
-	[ -z "$memdir" ] || ! [ -e "$memdir/memuse" ] || [ -f "$memdir/memuse" ] || memdir=
+	[ -z "$memdir" ] || ! [ -e "$memdir/$memfile" ] || [ -f "$memdir/$memfile" ] || memdir=
 	printf -v memnow '%(%s)T' -1
-	if [ -n "$memdir" ] && env LC_ALL=C gawk -v now="$memnow" '
-		NR == 1 { if ($0 !~ /^[0-9]+$/ || now - $0 < 0 || now - $0 >= 30) bad = 1; next }
-		$0 !~ /^[0-9]+\t(ok|none|failed)\t[0-9]+$/ { bad = 1 }
-		{ print }
-		END { exit (NR == 0 || bad) }' "$memdir/memuse" > "$tmp/memread" 2>/dev/null
-	then return 0
-	fi
-	: > "$tmp/memread"; return 1
+	if [ -n "$memdir" ]; then jobmem_judge "$memdir/$memfile"; judged=$?; fi
+	[ $judged = 0 ] && return 0
+	[ $judged = 3 ] || : > "$tmp/memread"
+	return 1
 }
-# The allocation call, then the snapshot if it is fresh, else sstat's reading,
-# written as the new snapshot.  -w: every call through collect -w, as a
-# subcommand makes them
+# The allocation call, then the snapshot if no round is due, else a round.
+# -w: every call through collect -w, as a subcommand makes them
 jobmem_collect() {   # jobmem_collect [-w]
-	local w=${1-} memrc sstat_limit sstat_end left lim allocrc held list name k=0
+	local w=${1-} sstat_limit allocrc held from=
 	: > "$tmp/memalloc"; : > "$tmp/memread"
 	# framed like the fallback's call: the format in SQUEUE_FORMAT2, so the
 	# queue nonce never reaches a command line.  StateCompact is %t's letter.
@@ -1431,46 +1478,72 @@ jobmem_collect() {   # jobmem_collect [-w]
 		END { exit bad }' "$tmp/alloc" > "$tmp/memalloc"
 	then memfail=1; : > "$tmp/memalloc"; return
 	fi
-	# the ids to read, as sstat -j lists of at most 64 KiB each, a list a line:
-	# no argument may grow with the queue (Linux takes none over 128 KiB), so
-	# a long list is asked in parts
-	env LC_ALL=C gawk -F '\t' '$2 == "R" && $3 > 0 && $4 == "1" {
-		if (list != "" && length(list) + 1 + length($1) > 65536) { print list; list = "" }
-		list = list (list == "" ? "" : ",") $1 }
-		END { if (list != "") print list }' "$tmp/memalloc" > "$tmp/memlists"
 	jobmem_snapshot && return
+	# the ids to read, in the order of their ids from where the last round
+	# stopped, so a long round rotates and no job stays behind for ever,
+	# whichever jobs do not answer
+	[ -z "$memdir" ] || ! [ -f "$memdir/$memfile" ] || { read -r _ from < "$memdir/$memfile"; } 2>/dev/null
+	env LC_ALL=C gawk -F '\t' -v from="${from:-0}" '$2 == "R" && $3 > 0 && $4 == "1" { id[++n] = $1 + 0 }
+		END {
+			asort(id); s = 1
+			for (i = 1; i <= n; i++) if (from + 0 && id[i] >= from + 0) { s = i; break }
+			for (i = s; i <= n; i++) print id[i]
+			for (i = 1; i < s; i++) print id[i]
+		}' "$tmp/memalloc" > "$tmp/memlists"
 	[ -s "$tmp/memlists" ] || return 0
 	# one budget for them all, min(SQ_TIMEOUT, 2) s from the first call: a
 	# node that does not answer must not hold every refresh for the whole
-	# timeout, however many lists there are
+	# timeout
 	sstat_limit=$(env LC_ALL=C gawk -v t="$tmo" 'BEGIN { print (t + 0 < 2) ? t : 2 }')
-	mono_us sstat_end; us_of left "$sstat_limit"; sstat_end=$((sstat_end + left))
-	# a call per list, the first into sstat with the whole budget as ever,
-	# the others appended to it, each with what is left of the budget
-	# (job_limit: no more than sq job's deadline either); a list the budget
+	jobmem_read "$sstat_limit" $w
+	jobmem_publish "$memnow" && jobmem_judge "$tmp/memnext"
+	return 0
+}
+# one round's sstat calls, a job each, all within BUDGET s from the first, over
+# memlists: what each job read into memnew, "<id> TAB ok|failed|late TAB <bytes>",
+# and in memfrom the first id the budget did not reach, if any
+jobmem_read() {   # jobmem_read BUDGET [-w]
+	local budget=$1 w=${2-} memrc sstat_end left lim id
+	mono_us sstat_end; us_of left "$budget"; sstat_end=$((sstat_end + left)); lim=$budget
+	# the first with the whole budget, the others each with what is left of
+	# it (job_limit: no more than sq job's deadline either); a job the budget
 	# does not reach (under 0.1 s left) is not asked and reads as a call that
-	# timed out.  memids "<id> TAB <rc>": each id with the exit code of its
-	# own call
-	: > "$tmp/memids"
-	while IFS= read -r list <&9; do      # on fd 9: the calls keep sq's stdin
-		k=$((k + 1)); name=sstat; [ $k = 1 ] || name=sstat.part
-		mono_us left; left=$((sstat_end - left)); lim=$sstat_limit
-		if [ $k -gt 1 ] && [ "$left" -lt 100000 ]; then memrc=124
-		else
-			[ $k = 1 ] || job_limit lim "$((left / 1000000)).$(printf '%06d' $((left % 1000000)))"
-			collect -t "$lim" $w "$name" sstat -n -p -a --noconvert -j "$list" -o JobID,TRESUsageInTot
-			memrc=$?
-			[ $k = 1 ] || { cat "$tmp/sstat.part" >> "$tmp/sstat"; cat "$tmp/sstat.part.err" >> "$tmp/sstat.err"; }
+	# timed out.  memids "<id> TAB <rc>"; a line of \034 ends each call's stderr
+	: > "$tmp/memids"; : > "$tmp/sstat"; : > "$tmp/sstat.err"; : > "$tmp/memfrom"
+	while IFS= read -r id <&9; do        # on fd 9: the calls keep sq's stdin
+		if [ -s "$tmp/memids" ]; then
+			mono_us left; left=$((sstat_end - left))
+			if [ "$left" -lt 100000 ]; then
+				[ -s "$tmp/memfrom" ] || printf '%s\n' "$id" > "$tmp/memfrom"
+				printf '%s\t124\n' "$id" >> "$tmp/memids"; continue
+			fi
+			job_limit lim "$((left / 1000000)).$(printf '%06d' $((left % 1000000)))"
 		fi
-		printf '%s\n' "$list" | tr ',' '\n' | sed "s/\$/\t$memrc/" >> "$tmp/memids"
+		collect -t "$lim" -a $w sstat sstat -n -p -a --noconvert -j "$id" -o JobID,TRESUsageInTot
+		memrc=$?
+		printf '\034\n' >> "$tmp/sstat.err"
+		printf '%s\t%s\n' "$id" "$memrc" >> "$tmp/memids"
 	done 9< "$tmp/memlists"
 	# A job reads "ok" with a complete row of its own (-p ends every
 	# row in "|"), each step once, as the id of an array's base task
 	# also returns its other tasks' steps; its bytes are the sum of
-	# mem= over them.  "failed" when the call failed, a stderr line
-	# names the job ("job N", "StepId=N.", bar "No steps running"), or
-	# its rows carry no mem= at all; "none" otherwise.  A line naming
-	# no job asked for is ignored.  Each stderr line is read once, its first
+	# mem= over them.  "failed": a stderr line names the job ("job N",
+	# "StepId=N."), but for the two below, or its call failed otherwise, or
+	# its rows carry no mem= at all.  "late" is no answer about it: no
+	# row and nothing else, `No steps running`, or a step gone, or its call cut by
+	# the bound or killed (rc 124, 137: sstat prints into a buffer, so a killed
+	# one's rows are lost or part of a job's), or
+	# - the line after a line that says timed out and names no job.  A node
+	#   that does not answer within MessageTimeout prints "slurm_receive_msgs:
+	#   ... Socket timed out ...", then, whatever the cause, "... rc =
+	#   Communication connection failure" for the step: the words on the job's
+	#   line cannot tell, the order can (sstat waits for each node, then
+	#   prints, one step after the other)
+	# - "couldn't get steps for job N": Slurm prints no reason, and a
+	#   controller's timeout, a controller that is down and a purged job
+	#   read alike.  None says anything of the job
+	# A named failure outweighs a timeout on another step.  A line naming no
+	# job asked for is ignored.  Each stderr line is read once, its first
 	# scrub_bound bytes: every line, as one cut off would leave its job "ok"
 	env LC_ALL=C gawk '
 		ARGIND == 1 { split($0, f, "\t"); Q[++n] = f[1]; REQ[f[1]] = 1; RC[f[1]] = f[2]; next }
@@ -1484,28 +1557,68 @@ jobmem_collect() {   # jobmem_collect [-w]
 			}
 			next
 		}
-		/No steps running/ { next }
-		{	rest = $0
+		/^\034$/ || /No steps running/ { armed = 0; next }
+		{	rest = $0; named = 0; said = /couldn.t get steps for job/
 			while (match(rest, /job [0-9]+|StepId=[0-9]+[.]/)) {
-				id = substr(rest, RSTART, RLENGTH); gsub(/[^0-9]/, "", id)
-				if (id in REQ) FAIL[id] = 1
+				id = substr(rest, RSTART, RLENGTH); gsub(/[^0-9]/, "", id); named = 1
+				if (id in REQ) { if (armed || said) LATE[id] = 1; else FAIL[id] = 1 }
 				rest = substr(rest, RSTART + RLENGTH)
 			}
+			if (named) armed = 0; else if (/timed out/) armed = 1
 		}
 		END {
 			for (i = 1; i <= n; i++) {
 				id = Q[i]
-				o = (RC[id] != 0 || (id in FAIL) || ((id in ROWS) && !(id in HASMEM))) ? "failed" \
-				  : (id in ROWS) ? "ok" : "none"
+				o = (id in FAIL) ? "failed" : ((id in LATE) || RC[id] == 124 || RC[id] == 137) ? "late" \
+				  : (RC[id] != 0 || ((id in ROWS) && !(id in HASMEM))) ? "failed" : (id in ROWS) ? "ok" : "late"
 				printf "%s\t%s\t%.0f\n", id, o, (o == "ok") ? BYTES[id] : 0
 			}
-		}' "$tmp/memids" "$tmp/sstat" <(cut -b "-$scrub_bound" -- "$tmp/sstat.err" 2>/dev/null) > "$tmp/memread"
-	# renamed into place, so a reader never meets half a snapshot
-	if [ -n "$memdir" ] && memtmp=$(mktemp "$memdir/memuse.XXXXXX" 2>/dev/null); then
-		{ printf '%s\n' "$memnow"; cat "$tmp/memread"; } > "$memtmp" 2>/dev/null &&
-			mv -f "$memtmp" "$memdir/memuse" 2>/dev/null
+		}' "$tmp/memids" "$tmp/sstat" <(cut -b "-$scrub_bound" -- "$tmp/sstat.err" 2>/dev/null) > "$tmp/memnew"
+}
+# The snapshot after a round that started at CALL, from memnew and the snapshot
+# as it stands (CUR, FILE or nothing) now it is done, onto stdout: a line per
+# job the round was to ask, so a job that ended goes; a late job's line stands.
+# rc 3: CUR holds a reading of a round that started after this one, so this
+# one has nothing to say.  A date 30 s or
+# more in the future counts for nothing: a stuck one must not hold rounds off
+jobmem_merge() {   # jobmem_merge CUR CALL NOW FROM
+	env LC_ALL=C gawk -v call="$2" -v now="$3" -v from="$4" -v fresh="$memfresh" "$memreadings_awk"'
+		BEGIN { FS = "\t"; OFS = "\t" }
+		ARGIND == 1 {
+			if (FNR == 1) { if (!mem_head()) nextfile; next }
+			if (!mem_line()) { delete SAID; delete BYTES; delete TAKEN; newer = 0; nextfile }
+			if (mem_taken > call && mem_taken - now < fresh) newer = 1
+			if (mem_taken > call) next        # ahead by that much: it counts for nothing, and would garble line 1
+			SAID[mem_id] = mem_said; BYTES[mem_id] = mem_bytes; TAKEN[mem_id] = mem_taken
+			next
+		}
+		{ Q[++n] = $1; NEWS[$1] = $2; READ[$1] = $3 }
+		END {
+			if (newer) exit 3
+			print (now > call ? now : call) (from == "" ? "" : "\t" from)     # a clock stepped back in a round
+			for (i = 1; i <= n; i++) {
+				id = Q[i]; o = NEWS[id]
+				if (o == "ok") print id, "ok", READ[id], call
+				else if (o == "failed") print id, "failed", id in BYTES ? BYTES[id] : 0, id in TAKEN ? TAKEN[id] : 0
+				else if (id in SAID) print id, SAID[id], BYTES[id], TAKEN[id]
+			}
+		}' "$1" "$tmp/memnew"
+}
+# memnew into the snapshot, memnext being what it says.  rc 1: nothing to say.
+# Renamed into place by a temporary beside it, where there is one to write, so
+# a reader never meets half a snapshot.  What cannot be read is no snapshot: it
+# is replaced
+jobmem_publish() {   # jobmem_publish CALL
+	local end cur=/dev/null from= snap=${memdir:+$memdir/$memfile}
+	printf -v end '%(%s)T' -1
+	[ -z "$snap" ] || ! [ -f "$snap" ] || ! [ -r "$snap" ] || cur=$snap
+	{ read -r from < "$tmp/memfrom"; } 2>/dev/null
+	jobmem_merge "$cur" "$1" "$end" "$from" > "$tmp/memnext" || return 1
+	if [ -n "$snap" ] && memtmp=$(mktemp "$memdir/$memfile.XXXXXX" 2>/dev/null); then
+		cat "$tmp/memnext" > "$memtmp" 2>/dev/null && mv -f "$memtmp" "$snap" 2>/dev/null
 		rm -f "$memtmp"; memtmp=
 	fi
+	return 0
 }
 
 # ============================================================================
@@ -3789,10 +3902,10 @@ sub_job() {
 	uid_names w_uidmap "$w_uids" -t "${v:-$tmo}" -w
 	job_why_export
 	# the caller's own running job: the memory it uses, as the dashboard
-	# reads it, from the snapshot every sq of the user's shares while it is
-	# fresh, else JOBMEM's call for all of the caller's running jobs, which
-	# renews the snapshot (its calls with this command's time and bitstring
-	# formats too, which change nothing they print)
+	# reads it, from the snapshot every sq of the user's shares while no
+	# round is due, else JOBMEM's call for all of the caller's running jobs,
+	# which renews the snapshot (its calls with this command's time and
+	# bitstring formats too, which change nothing they print)
 	if [ "$verdict" = one ] && [ "$own" = 1 ] && [ "$state" = R ] && [[ $raw =~ ^[0-9]+$ ]]; then
 		jobmem_snapshot || SLURM_TIME_FORMAT=%s SLURM_BITSTR_LEN=0 jobmem_collect -w
 	fi
@@ -5653,7 +5766,7 @@ pref rmax SQ_RECENT_MAX 0
 # no state directory turns the bell off, as one that cannot be made or written
 # in does (a read-only ~/.cache/sq killed gawk as it wrote the state), and so
 # does a memory that is there but no regular file, as jobmem_snapshot judges
-# memuse: gawk reads nothing from a directory (the bell rang every run and the
+# memreadings: gawk reads nothing from a directory (the bell rang every run and the
 # temp files piled up in it), blocks on a FIFO and reads /dev/zero until
 # memory runs out.  The probe is the temp file itself, made and removed at once
 cache_dir statedir
@@ -7226,9 +7339,9 @@ END{
   if (rtrunc || rbad) dq = 0
 
   # ---- the running rows of the caller: what each one reads ----------------
-  # row_outcome "ok", "none" or "failed"; row_alloc_mb its allocation (0: not
-  # known), row_bytes the bytes in use.  Not measured (no allocation, several
-  # nodes) or not in the snapshot (started since): "none"
+  # row_outcome ok, older, faulted, failed or none (mem_outcome); row_alloc_mb
+  # its allocation (0: not known), row_bytes the bytes in use.  Not measured
+  # (no allocation, several nodes) or not in the snapshot (started since): none
   for (r=1; r<=q && memon && myuid != ""; r++) {
     if (row_uid[r] != myuid || qstate[r] != "R") continue
     a = row_jobid[r]

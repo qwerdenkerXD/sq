@@ -1,4 +1,4 @@
-# sstat -n -p -a --noconvert -j 11895,11903,11908,11938,11939,11930: flye and
+# sstat -n -p -a --noconvert -j N for each of 11895 11903 11908 11930 11938 11939: flye and
 # salmon as in jobmem, multiqc without steps, the fastqc array as jobmem-arrays
 # (11930, the array's id, brings its other tasks' steps again, none of its own)
 JobID=11895.batch; TRESUsageInTot=cpu=3-01:44:10,energy=0,fs/disk=48213977088,mem=89335316480,pages=0,vmem=91752927232

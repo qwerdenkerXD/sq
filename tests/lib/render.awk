@@ -412,6 +412,25 @@ function file_op(arg,   m, op, rel, rest, full, dir) {
   else refuse(where() ": @file knows create, append, truncate, chmod, touch and fifo, not '" op "'")
 }
 
+# ---- sstat -j ID: what that job's call prints of a fixture of a whole answer --
+function err_flush() { printf "%s", ERRS > "/dev/stderr"; ERRS = "" }
+function one_job(line,   m) {
+  if (!ONEJOB) return 1
+  if (!match(line, /JobID=([0-9]+)/, m)) return 1
+  if (m[1] != ONEJOB) { ERRS = ""; return 0 }
+  err_flush(); return 1
+}
+function one_err(text,   rest, id, named) {
+  if (!ONEJOB) return 1
+  rest = text
+  while (match(rest, /job [0-9]+|StepId=[0-9]+[.]/)) {
+    id = substr(rest, RSTART, RLENGTH); gsub(/[^0-9]/, "", id); named = named " " id
+    rest = substr(rest, RSTART + RLENGTH)
+  }
+  if (named == "") { ERRS = ERRS text "\n"; return 0 }
+  if ((named " ") !~ (" " ONEJOB " ")) { ERRS = ""; return 0 }
+  err_flush(); return 1
+}
 function run_file(path, depth,   line, rc, saved_file, saved_line, dir, d, arg, tmp, k, step, on) {
   saved_file = cur_file; saved_line = cur_line
   cur_file = path; cur_line = 0; on = 1
@@ -423,7 +442,7 @@ function run_file(path, depth,   line, rc, saved_file, saved_line, dir, d, arg, 
       step = trim(substr(line, 6)) + 0; on = (step == served); continue
     }
     if (!on) continue                                    # another step's part
-    if (line !~ /^@/) { cur_text = line; render(); continue }
+    if (line !~ /^@/) { if (one_job(line)) { cur_text = line; render() } continue }
     d = line; sub(/[ \t].*$/, "", d)
     arg = substr(line, length(d) + 1); sub(/^[ \t]/, "", arg)
     if ((mirror || derive || figrows) && d != "@defaults" && d != "@include") continue   # the records alone
@@ -437,9 +456,10 @@ function run_file(path, depth,   line, rc, saved_file, saved_line, dir, d, arg, 
     else if (d == "@trail")   trail_next = decode(arg)
     else if (d == "@cut")     cut_next = 1
     else if (d == "@raw")     printf "%s\n", decode(arg)
-    else if (d == "@stderr")  printf "%s\n", decode(arg) > "/dev/stderr"
+    else if (d == "@stderr")  { if (one_err(decode(arg))) printf "%s\n", decode(arg) > "/dev/stderr" }
     else if (d == "@exit")    {
       if (trim(arg) !~ /^[0-9]+$/) refuse(where() ": @exit needs a number")
+      err_flush()
       json_doc(); nf_list = list_print(trim(arg) + 0 != 0); fflush(); exit ((trim(arg) + 0) ? trim(arg) + 0 : nf_list)
     }
     else if (d == "@hang")    {
@@ -466,7 +486,9 @@ BEGIN {
   parse_format()
   steps_of(ENVIRON["STUB_FILE"])
   JSONC = ("SQSTUB_JSONC" in ENVIRON) ? ENVIRON["SQSTUB_JSONC"] : "0.17"
+  ONEJOB = ENVIRON["STUB_ONEJOB"]
   run_file(ENVIRON["STUB_FILE"], 0)
+  err_flush()
   json_doc()
   exit list_print(0)
 }
