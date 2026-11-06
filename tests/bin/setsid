@@ -4,7 +4,7 @@
 # session it makes has that id and is no session a case knows.  Nothing else
 # here touches the call; exec keeps the pid, which the real one, not leading
 # a process group here, keeps too
-if [ "${4-}" = sq-memuse ] && [ -n "${SQSTUB_LOG:-}" ]; then printf 'DETACHED\t%s\n' "$$" >> "$SQSTUB_LOG"; fi
+if [ "${4-}" = sq-memreadings ] && [ -n "${SQSTUB_LOG:-}" ]; then printf 'DETACHED\t%s\n' "$$" >> "$SQSTUB_LOG"; fi
 IFS=: read -ra dirs <<< "$PATH"
 for dir in "${dirs[@]}"; do
 	[ -x "$dir/setsid" ] && ! [ "$dir/setsid" -ef "${BASH_SOURCE[0]}" ] && exec "$dir/setsid" "$@"

@@ -1523,7 +1523,7 @@ jobmem_detach() {
 			fd=${fd##*/}
 			[ "$fd" -gt 2 ] 2>/dev/null && [ "$fd" != 8 ] && eval "exec $fd>&-"
 		done
-		memround_code=$(memworker_code) exec setsid "$BASH" -c 'export -n c; c=$memround_code; unset memround_code; eval "$c"' sq-memuse "$memdir" "$memtoken"
+		memround_code=$(memworker_code) exec setsid "$BASH" -c 'export -n c; c=$memround_code; unset memround_code; eval "$c"' sq-memreadings "$memdir" "$memtoken"
 	)
 }
 # The allocation call, then the snapshot if no round is due, else a round:
@@ -4020,8 +4020,8 @@ sub_job() {
 	job_why_export
 	# the caller's own running job: the memory it uses, as the dashboard
 	# reads it, from the snapshot every sq of the user's shares while no
-	# round is due, else JOBMEM's call for all of the caller's running jobs,
-	# which renews the snapshot (its calls with this command's time and
+	# round is due, else jobmem_collect for all of the caller's running jobs,
+	# whose round renews the snapshot (its calls with this command's time and
 	# bitstring formats too, which change nothing they print)
 	if [ "$verdict" = one ] && [ "$own" = 1 ] && [ "$state" = R ] && [[ $raw =~ ^[0-9]+$ ]]; then
 		jobmem_snapshot || SLURM_TIME_FORMAT=%s SLURM_BITSTR_LEN=0 jobmem_collect -w
@@ -4474,7 +4474,7 @@ help_table() { cat <<'HELP_TABLE_EOF'
 @topics
 dash	modes	FULL and COMPACT: how sq chooses, what fits a small screen
 dash	columns	-o's letters and their headers, what gives first when narrow
-dash	memory	MEM: each job's total memory, your own jobs' use, ? and !
+dash	memory	MEM: each job's total memory, your own jobs' use, ~, ? and !
 dash	arrays	How array tasks fold, and what -x and -r change
 dash	nodes	The CPU and memory bars: [[32|█]] [[2;32|▒]] [[35|▓]] [[2|░]] [[2|·]], their colours and lines
 dash	finished	The recently-finished block: sacct, SQ_SINCE, the fallback
