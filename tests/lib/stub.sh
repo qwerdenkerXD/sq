@@ -108,6 +108,7 @@
 #                   @file live there, and \{run} in a value names it
 #   SQSTUB_IGNORE_TERM  a tool name: that tool ignores SIGTERM, so sq's timeout
 #                   has to kill it, and timeout then exits 137, not 124
+#   SQSTUB_FDS      1: each call logs what it holds open above stderr
 #   SQSTUB_SKEW     seconds the clock steps once the stub has answered: -1
 #                   prints every \{now...} and \{epoch...} 1 s later, as a
 #                   clock stepped back 1 s would leave it for sq (default 0)
@@ -157,6 +158,8 @@
 #   @stderr TEXT        print TEXT (escapes decoded) on stderr
 #   @exit N             stop here with exit code N
 #   @hang [SECONDS]     block for SECONDS (default 30; 2.9 too): exercises sq's timeout
+#   @await FILE         block until FILE, an absolute path, is there (30 s at most):
+#                       the answer of a call that outlives sq, released by a case
 #   @step N             what follows, up to the next @step, answers the N-th
 #                       call of this tool with this format in this run, and
 #                       every later one until a higher @step takes over; what
@@ -204,6 +207,8 @@ line=$(printf 'CALL\t%s\t' "$tool"; [ $# -gt 0 ] && printf '%q ' "$@"
 		case $v in SQUEUE_FORMAT|SQUEUE_FORMAT2) ;; SQUEUE_*|SACCT_*|SCONTROL_*|SINFO_*) printf '\t%s=%q' "$v" "${!v}" ;; esac
 	done)
 printf '%s\n' "$line" >> "$SQSTUB_LOG"
+# SQSTUB_FDS=1: what this call holds open above stderr, as "FDS <tool> <targets>"
+[ -z "${SQSTUB_FDS:-}" ] || { printf 'FDS\t%s\t' "$tool"; ls -l "/proc/$$/fd" | gawk '$9 + 0 > 2 { printf "%s ", $NF }'; echo; } >> "$SQSTUB_LOG"
 # what sinfo itself refuses of its environment (23.11.4, src/sinfo/opts.c:154)
 if [ "$tool" = sinfo ] && [ -n "${SINFO_ALL+set}" ] && [ -n "${SINFO_PARTITION+set}" ]; then
 	echo 'sinfo: error: Conflicting options, SINFO_ALL and SINFO_PARTITION, specified. Please choose one or the other.' >&2

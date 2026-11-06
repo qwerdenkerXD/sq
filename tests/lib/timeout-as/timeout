@@ -11,6 +11,8 @@
 #           (printf %b: several lines, any bytes)
 #   log     the real one, each call logged first as "TIMEOUT <argv>" in
 #           SQSTUB_LOG, so a case can read the bound sq gave a client
+#   sstat-short  a call of sstat bounded by 0.4 s, not what sq gave it, the rest
+#           of sq's bound as it stands (-k): a bound of minutes without the minutes
 #   logrc   as log, and once the real one returns "TIMEOUT-RC <rc> <argv>",
 #           so a case knows whether the bound fired (124) without asking sq:
 #           the real timeout runs as a child, TERM, INT and HUP sent to this
@@ -47,7 +49,18 @@ case ${SQSTUB_TIMEOUT:-} in
 		wait "$child"; rc=$?
 		printf 'TIMEOUT-RC\t%s\t%s\n' "$rc" "$*" >> "$SQSTUB_LOG"
 		exit $rc ;;
+	sstat-short)
+		case $* in
+			*" sstat -n -p "*)
+				args=(); seen=
+				for a in "$@"; do
+					if [ -z "$seen" ] && [ "$a" = sh ]; then seen=1; unset 'args[-1]'; args+=(0.4); fi
+					args+=("$a")
+				done
+				exec "$real" "${args[@]}" ;;
+		esac
+		exec "$real" "$@" ;;
 	broken)
 		printf '%b\n' "${SQSTUB_TIMEOUT_TEXT:-timeout: fork system call failed: Resource temporarily unavailable}" >&2; exit 125 ;;
-	*)	echo "tests/lib/timeout-as/timeout: SQSTUB_TIMEOUT is not old, core, broken, log or logrc" >&2; exit 125 ;;
+	*)	echo "tests/lib/timeout-as/timeout: SQSTUB_TIMEOUT is not old, core, broken, log, logrc or sstat-short" >&2; exit 125 ;;
 esac

@@ -248,7 +248,7 @@ mint_nonce() {
 # the dashboard's files or the tmp dir.
 tmp=
 make_tmp() { tmp=$(mktemp -d) || exit 1; }
-memtmp=                                         # the snapshot of readings being written
+memtmp=                                         # the snapshot of readings, or a marker, being made
 statetmp=                                       # the bell's state being written
 collect_pid= log_pids=                          # the clients collect -w and -b wait for;
                                                 # sq log's tail and its sentinel
@@ -264,7 +264,7 @@ cleanup() {
 	[ -z "$job_reader_pid" ] || kill -KILL "$job_reader_pid" 2>/dev/null
 	for pid in $collect_pid $log_pids $job_sentinel_pid; do kill "$pid" 2>/dev/null; done
 	for pid in $collect_pid $log_pids $job_sentinel_pid; do wait "$pid" 2>/dev/null; done
-	[ -z "$tmp" ] || rm -rf "$tmp"; rm -f ${statetmp:+"$statetmp"} ${memtmp:+"$memtmp"}
+	[ -z "$tmp" ] || rm -rf "$tmp"; rm -rf ${statetmp:+"$statetmp"} ${memtmp:+"$memtmp"}
 }
 trap cleanup EXIT
 
@@ -1383,6 +1383,9 @@ gawk_locale() {   # the locale gawk runs in, into gloc
 # `sstat -j` a job, whatever the filters, so every sq of a user's shares it,
 # sq job too.  A round starts memfresh seconds after the last one's end at the
 # soonest, so a slow job's sstat runs at most d in d + 30, never back to back.
+# A round runs detached (jobmem_worker), as sstat takes as long as a job's
+# processes make it, and the run that started it waits for it, at most
+# min(SQ_TIMEOUT, 2) s: a reading late for that run is there for the next.
 # The rounds' results are a snapshot in memreadings beside the bell's state:
 #   <epoch the last round ended> [TAB <the id the next round starts from>]
 #   <id> TAB ok|failed TAB <bytes> TAB <epoch the reading's round started>
@@ -1396,10 +1399,12 @@ gawk_locale() {   # the locale gawk runs in, into gloc
 # $tmp/memread "<id> TAB ok|older|faulted|failed|none TAB <bytes> TAB <age>"
 # (jobmem_judge), memfail=1 when the allocation call failed (every own running
 # row then reads "!").  myuid is the caller's uid, set by whoever calls these.
-memfail=0 myuid=
-memfile=memreadings        # the snapshot
+memfail=0 myuid= memwake=
+memfile=memreadings        # the snapshot; memreadings.run, its marker
 memfresh=30                # s: a round this far from now is due, a reading this old reads as older
 memkeep=300                # s: a reading this old is no longer shown
+memround=60                # s: sq's bound on a detached round, all its sstat calls
+memdead=$((memround + 10)) # s: a marker this old is a dead round's: the bound, timeout's -k 2, and room
 # The directory sq keeps its state in, the bell's and the snapshot's, into
 # VAR: XDG_CACHE_HOME/sq, but only when XDG_CACHE_HOME is absolute, as a
 # relative one would put the state wherever sq happens to run; else
@@ -1462,10 +1467,69 @@ jobmem_snapshot() {
 	[ $judged = 3 ] || : > "$tmp/memread"
 	return 1
 }
-# The allocation call, then the snapshot if no round is due, else a round.
-# -w: every call through collect -w, as a subcommand makes them
+# Is a round running, by the marker, on any host sharing this home?  rc 0
+# yes.  A marker whose start is memdead away or more, or that cannot be read,
+# is a dead round's, and is removed with what it holds
+jobmem_running() {
+	local since= token run=$memdir/$memfile.run
+	[ -e "$run" ] || [ -L "$run" ] || return 1
+	if [ -f "$run/since" ]; then { read -r since token < "$run/since"; } 2>/dev/null; fi
+	case $since in
+		''|*[!0-9]*) ;;
+		*) [ ${#since} -gt 15 ] || [ $(( memnow > 10#$since ? memnow - 10#$since : 10#$since - memnow )) -ge "$memdead" ] || return 0 ;;
+	esac
+	rm -rf "$run" 2>/dev/null
+	return 1
+}
+# The marker: a directory, made whole under a temporary name and renamed into
+# place, so a reader never meets it half made and two sq cannot both make it
+# (rename does not replace a directory that holds something).  It is also the
+# round's working directory, holding all it needs, as sq's $tmp goes with sq,
+# so a dead round leaves one thing to remove.  rc 0 made, 1 another has it, 2
+# not possible here.  memtoken names this one: the round makes sure it is in it
+jobmem_mark() {
+	memtmp=$(mktemp -d "$memdir/$memfile.XXXXXX" 2>/dev/null) || { memtmp=; return 2; }
+	memtoken=${memtmp##*.}
+	if printf '%s %s\n' "$memnow" "$memtoken" > "$memtmp/since" 2>/dev/null && cp "$tmp/memlists" "$memtmp/memlists" 2>/dev/null; then
+		mv -T "$memtmp" "$memdir/$memfile.run" 2>/dev/null && { memtmp=; return 0; }
+		rm -rf "$memtmp"; memtmp=
+		jobmem_running && return 1        # another's, as the rename found it
+		return 2                          # any other reason
+	fi
+	rm -rf "$memtmp"; memtmp=; return 2
+}
+# What jobmem_worker runs on, handed over in the environment, as no code is read
+# from the state directory
+memworker_code() {
+	declare -f collect collect_join collect_inflight mono_us uptime_us us_of job_limit \
+		jobmem_read jobmem_merge jobmem_publish jobmem_worker
+	declare -p tmo verbose mono_clock mono_last mono_skew scrub_bound memround memfresh memfile memreadings_awk
+	printf '%s\n' 'set -u; tmp= memdir= memtmp= collect_pid= collect_pidfile= job_reader_pid= job_deadline='
+	printf '%s\n' 'declare -A collect_bg=(); jobmem_worker "$1" "$2"'
+}
+# The round, detached: a session of its own, so no terminal, no Ctrl-C and no
+# hangup of sq's reach it; nothing of sq's open, as a pipe a caller reads must
+# end with sq; run by a bash of its own, as only that can be setsid's.  Its one
+# link to sq is fd 8, the write end of memwake, which it never writes: sq's
+# read of memwake ends the moment the round does, however it ends, and sq
+# gone, nothing reads it
+jobmem_detach() {
+	local fd
+	exec {memwake}< <(
+		exec 8>&1 < /dev/null > /dev/null 2>&1
+		for fd in /proc/self/fd/*; do
+			fd=${fd##*/}
+			[ "$fd" -gt 2 ] 2>/dev/null && [ "$fd" != 8 ] && eval "exec $fd>&-"
+		done
+		memround_code=$(memworker_code) exec setsid "$BASH" -c 'c=$memround_code; unset memround_code; eval "$c"' sq-memuse "$memdir" "$memtoken"
+	)
+}
+# The allocation call, then the snapshot if no round is due, else a round:
+# detached, the run that starts it waiting for it, or, with nowhere to keep a
+# snapshot or no setsid, in the foreground.  -w: every call through collect -w,
+# as a subcommand makes them
 jobmem_collect() {   # jobmem_collect [-w]
-	local w=${1-} sstat_limit allocrc held from=
+	local w=${1-} sstat_limit allocrc held rc=2 from=
 	: > "$tmp/memalloc"; : > "$tmp/memread"
 	# framed like the fallback's call: the format in SQUEUE_FORMAT2, so the
 	# queue nonce never reaches a command line.  StateCompact is %t's letter.
@@ -1499,10 +1563,22 @@ jobmem_collect() {   # jobmem_collect [-w]
 			for (i = 1; i < s; i++) print id[i]
 		}' "$tmp/memalloc" > "$tmp/memlists"
 	[ -s "$tmp/memlists" ] || return 0
-	# one budget for them all, min(SQ_TIMEOUT, 2) s from the first call: a
-	# node that does not answer must not hold every refresh for the whole
-	# timeout
+	# the wait, min(SQ_TIMEOUT, 2) s: a node that does not answer must not
+	# hold every refresh for the whole timeout
 	sstat_limit=$(env LC_ALL=C gawk -v t="$tmo" 'BEGIN { print (t + 0 < 2) ? t : 2 }')
+	if [ -n "$memdir" ] && command -v setsid > /dev/null 2>&1; then
+		jobmem_running && return 0
+		jobmem_mark; rc=$?
+		[ $rc != 1 ] || return 0
+	fi
+	if [ $rc = 0 ]; then
+		jobmem_detach
+		job_limit sstat_limit "$sstat_limit"
+		read -r -t "$sstat_limit" -u "$memwake" _ 2>/dev/null
+		exec {memwake}<&-
+		jobmem_snapshot
+		return 0
+	fi
 	jobmem_read "$sstat_limit" $w
 	jobmem_publish "$memnow" && jobmem_judge "$tmp/memnext"
 	return 0
@@ -1586,8 +1662,8 @@ jobmem_read() {   # jobmem_read BUDGET [-w]
 # The snapshot after a round that started at CALL, from memnew and the snapshot
 # as it stands (CUR, FILE or nothing) now it is done, onto stdout: a line per
 # job the round was to ask, so a job that ended goes; a late job's line stands.
-# rc 3: CUR holds a reading of a round that started after this one, so this
-# one has nothing to say.  A date 30 s or
+# rc 3: CUR holds a reading of a round that started after this one, from a
+# foreground sq of another host, so this one has nothing to say.  A date 30 s or
 # more in the future counts for nothing: a stuck one must not hold rounds off
 jobmem_merge() {   # jobmem_merge CUR CALL NOW FROM
 	env LC_ALL=C gawk -v call="$2" -v now="$3" -v from="$4" -v fresh="$memfresh" "$memreadings_awk"'
@@ -1612,21 +1688,43 @@ jobmem_merge() {   # jobmem_merge CUR CALL NOW FROM
 			}
 		}' "$1" "$tmp/memnew"
 }
-# memnew into the snapshot, memnext being what it says.  rc 1: nothing to say.
-# Renamed into place by a temporary beside it, where there is one to write, so
-# a reader never meets half a snapshot.  What cannot be read is no snapshot: it
-# is replaced
-jobmem_publish() {   # jobmem_publish CALL
-	local end cur=/dev/null from= snap=${memdir:+$memdir/$memfile}
+# memnew into the snapshot SNAP, memnext being what it says.  rc 1: nothing to
+# say.  Renamed into place, so a reader never meets half a snapshot: in a round
+# memnext itself, by a path through its working directory, so a round whose
+# marker was reclaimed has no way to the snapshot; in the foreground by a
+# temporary beside it, where there is one to write.  What cannot be read is no
+# snapshot: it is replaced
+jobmem_publish() {   # jobmem_publish CALL [SNAP]
+	local end cur=/dev/null from= snap=${2-} round=${2:+1}
+	[ -n "$snap" ] || snap=${memdir:+$memdir/$memfile}
 	printf -v end '%(%s)T' -1
 	[ -z "$snap" ] || ! [ -f "$snap" ] || ! [ -r "$snap" ] || cur=$snap
 	{ read -r from < "$tmp/memfrom"; } 2>/dev/null
 	jobmem_merge "$cur" "$1" "$end" "$from" > "$tmp/memnext" || return 1
-	if [ -n "$snap" ] && memtmp=$(mktemp "$memdir/$memfile.XXXXXX" 2>/dev/null); then
+	if [ -n "$round" ]; then mv -f "$tmp/memnext" "$snap" 2>/dev/null
+	elif [ -n "$snap" ] && memtmp=$(mktemp "$memdir/$memfile.XXXXXX" 2>/dev/null); then
 		cat "$tmp/memnext" > "$memtmp" 2>/dev/null && mv -f "$memtmp" "$snap" 2>/dev/null
 		rm -f "$memtmp"; memtmp=
 	fi
 	return 0
+}
+# A round, in its own bash and session, working in the marker by relative paths
+# alone: if its marker is reclaimed it has no files and no way to the snapshot,
+# so what it read goes nowhere and it removes nothing of another's.  Its calls
+# bounded by memround, timeout's TERM then KILL.  TERM ends the call and
+# removes the marker, so nothing is left to age.  TOKEN: this is its own marker
+jobmem_worker() {   # jobmem_worker MEMDIR TOKEN
+	local since= token=
+	cd -P "$1/$memfile.run" 2>/dev/null || exit 0
+	{ read -r since token < since; } 2>/dev/null
+	[ -n "$since" ] && [ "$token" = "$2" ] || exit 0
+	tmp=.
+	trap 'for p in $collect_pid; do kill "$p" 2>/dev/null; done; for p in $collect_pid; do wait "$p" 2>/dev/null; done
+		rm -f since memlists memids memfrom memnew memnext sstat sstat.err sstat.tmo 2>/dev/null
+		cd -P .. 2>/dev/null && rmdir "$memfile.run" 2>/dev/null' EXIT
+	trap 'exit 143' TERM
+	jobmem_read "$memround" -w
+	jobmem_publish "$since" "../$memfile"
 }
 
 # ============================================================================

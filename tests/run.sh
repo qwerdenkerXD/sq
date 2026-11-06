@@ -49,7 +49,7 @@
 # pushes out a FAIL's evidence.
 #
 # Needs bash, gawk, coreutils (8.31 or later: env --default-signal), util-linux
-# `script` and `setsid` for the terminal cases, and glibc's localedef with its
+# `script` and `setsid` for the terminal cases and sq's rounds of sstat, and glibc's localedef with its
 # locale sources for one case;
 # util-linux `flock` (the stub's call counter, the failed cases' evidence) and
 # procps `ps` (sq log's leftover processes, found by session id) for the sq
@@ -181,7 +181,7 @@ suite_exit() {
 		for pgid in $case_pgids; do kill -KILL -- "-$pgid"; done
 		[ -z "${tree// }" ] || kill -KILL $tree
 		wait
-		for sid in $all_sids $(cat "$work/sids"); do session_kill "$sid"; done
+		for sid in $all_sids $(cat "$work/sids") $(gawk -F '\t' '$1 == "DETACHED" { print $2 }' "$work"/*/run*/log); do session_kill "$sid"; done
 		[ $keep = 1 ] || rm -rf "$work"
 	} 2>/dev/null
 }
@@ -197,9 +197,12 @@ trap suite_exit EXIT
 # a killed run still runs the EXIT trap, so its work dir goes too
 trap 'stopped_by=SIGHUP; exit 129' HUP; trap 'stopped_by=SIGINT; exit 130' INT; trap 'stopped_by=SIGTERM; exit 143' TERM
 
-# Every sq reads this first (BASH_ENV).  SQ_SPENT_AT=N: the Nth read of
-# jobmem_read's clock fails, which moves it an hour on: a budget spent, with no
-# waiting
+# Every sq reads this first (BASH_ENV).  A call a job of a stub that takes a tenth of
+# a second on a loaded host is no sstat of 10 ms: a round must not miss the 2 s
+# of sq's wait for that, nor a case sit one out, so read in jobmem_collect logs
+# "WAIT <seconds>" and waits SQ_WAIT instead, or as asked with SQ_WAIT unset
+# (-SQ_WAIT).  SQ_SPENT_AT=N: the Nth read of jobmem_read's clock fails, which
+# moves it an hour on: the budget of a round spent, with no minute of waiting
 cat > "$work/wait.bash" <<'WAIT'
 [ -z "${CLOCK_AT_SHIFT:-}" ] || . "$WAIT_CLOCK_AT"
 read() {
@@ -207,7 +210,13 @@ read() {
 		wait_spent_n=$(( ${wait_spent_n:-0} + 1 ))
 		[ "$wait_spent_n" != "$SQ_SPENT_AT" ] || return 1
 	fi
-	builtin read "$@"
+	[ "${FUNCNAME[1]:-}" = jobmem_collect ] || { builtin read "$@"; return; }
+	local a prev=; local -a args=()
+	for a; do
+		if [ "$prev" = -t ]; then builtin printf 'WAIT\t%s\n' "$a" >> "$SQSTUB_LOG"; a=${SQ_WAIT:-$a}; fi
+		args+=("$a"); prev=$a
+	done
+	builtin read "${args[@]}"
 }
 WAIT
 ESC=$'\033'
@@ -252,7 +261,7 @@ sq_env() {
 	# TZ=UTC: a fixture's \{now-2h} is printed in local time and sq reads it back
 	# with mktime, which cannot tell the two passes of a repeated DST hour apart.
 	# HOME is the run's own unless the case sets or removes it
-	local -A env=([PATH]="$here/bin:$PATH" [LC_ALL]=$utf8 [TZ]=UTC [BASH_ENV]=$work/wait.bash [WAIT_CLOCK_AT]=$here/lib/clock-at/env.bash
+	local -A env=([PATH]="$here/bin:$PATH" [LC_ALL]=$utf8 [TZ]=UTC [BASH_ENV]=$work/wait.bash [SQ_WAIT]=25 [WAIT_CLOCK_AT]=$here/lib/clock-at/env.bash
 	              [SQSTUB_FIXTURE]=$([[ $fixture == /* ]] && echo "$fixture" || echo "$fixtures/$fixture")
 	              [SQ_TIMEOUT]=3 [SQ_WIDTH]=120 [SQ_HEIGHT]=50 [SQSTUB_UID]=4242 [HOME]=$RUN/home)
 	[ -z "${PIN_NOW:-}" ] || env[SQSTUB_NOW]=$PIN_NOW    # clock_pin
@@ -366,11 +375,26 @@ not_within() {
 	while [ "$(up_ms)" -lt "$end" ]; do "$@" && return 1; sleep 0.1; done
 }
 leftovers() { ps -s "$1" -o pid=,args= 2>/dev/null; }    # leftovers SID: what still runs in it
+# The rounds sq leaves detached, by pid, the id of the session each makes: all
+# of this case's, as tests/bin/setsid logged them.  rounds_end ends those still
+# running and proves each gone, so a case whose sstat hangs takes no real bound;
+# run_case holds every case to it
+round_pids() { gawk -F '\t' '$1 == "DETACHED" { print $2 }' "$T_DIR"/run*/log 2>/dev/null; }
+rounds_left() { local pid; for pid in $(round_pids); do [ -z "$(leftovers "$pid")" ] || printf '%s ' "$pid"; done; }
+rounds_end() {
+	local pid
+	for pid in $(rounds_left); do session_kill "$pid"; done
+	waits_for 3 eval '[ -z "$(rounds_left)" ]' || T_FAIL+=("a detached round outlived its kill: $(rounds_left)")
+}
 # sstat_asked ID...: the run asked sstat about these ids, each once, one id a
 # call, those alone; sstat_round: it asked, and no id twice
 sstat_ids() { gawk -F '\t' '$1 == "CALL" && $2 == "sstat" { if (match($3, /-j [^ ]+/)) print substr($3, RSTART + 3, RLENGTH - 3) }' "$LOG"; }
 sstat_asked() { [ "$(sstat_ids | sort -n | paste -sd' ')" = "$*" ]; }
 sstat_round() { [ -n "$(sstat_ids)" ] && [ -z "$(sstat_ids | sort | uniq -d)" ]; }
+# round_done: this run's round has ended by itself; round_running: one is
+round_of() { gawk -F '\t' '$1 == "DETACHED" { print $2; exit }' "$LOG"; }
+round_running() { local pid; pid=$(round_of); [ -n "$pid" ] && [ -n "$(leftovers "$pid")" ]; }
+round_done() { ! round_running; }
 # memuse_aged FILE SECONDS: the snapshot and its readings dated that far back
 memuse_aged() {
 	local to=$(( $(epoch_now) - $2 ))
@@ -6162,7 +6186,7 @@ c_jobmem_throttle() {
 	need "a relative XDG_CACHE_HOME is not used: the snapshot under HOME/.cache" eval 'rc_is 0 && [ -s "$RUN/home/.cache/sq/memreadings" ]'
 }
 c_jobmem_outcomes() {
-	T_TITLE="each outcome: ok, a step error, no steps, no mem= (vmem= alone too), array steps once, two nodes, gone, own by uid alone; a stderr line naming two jobs; sstat past its budget, the allocation call failing, unreadable or cut off; colour off"
+	T_TITLE="each outcome: ok, a step error, no steps, no mem= (vmem= alone too), array steps once, two nodes, gone, own by uid alone; a stderr line naming two jobs; sstat outrunning sq's wait, the allocation call failing, unreadable or cut off; colour off"
 	local d t0 ms id cache=$T_DIR/cache
 	mem_run jobmem-outcomes -- --color
 	need "rc 0, stderr empty, sstat asked for the eight measured jobs" eval 'rc_is 0 && err_empty && sstat_asked 4001 4002 4003 4004 4005 4006 4011 4012'
@@ -6189,19 +6213,21 @@ c_jobmem_outcomes() {
 	mem_run jobmem-outcomes -- --no-color
 	need "colour off: rc 0, no escapes, plain ! and ?" eval 'rc_is 0 && [ "$(escapes)" -eq 0 ] &&
 		[ "$(mem_of 4001) $(mem_of 4002) $(mem_of 4003) $(mem_of 4004) $(mem_of 4007) $(mem_of 4008)" = "1/4G !/4G ?/4G !/4G ?/8G ?4G" ]'
-	# sstat silent past its budget, min(SQ_TIMEOUT, 2) s, with no reading yet
+	# sstat silent past sq's wait, min(SQ_TIMEOUT, 2) s, with no reading yet
 	d=$(mem_fixture jobmem-outcomes sstat '@hang 8')
 	t0=$(up_ms)
-	mem_run "$d" SQ_TIMEOUT=6 XDG_CACHE_HOME="$cache" -- --color
+	mem_run "$d" SQ_TIMEOUT=6 -SQ_WAIT XDG_CACHE_HOME="$cache" -- --color
 	ms=$(( $(up_ms) - t0 ))
-	need "sstat silent (SQ_TIMEOUT=6): rc 0, stderr empty, cut at 2 s, so done within 5 s (took ${ms}ms)" eval 'rc_is 0 && err_empty && [ "$ms" -lt 5000 ]'
+	need "sstat silent (SQ_TIMEOUT=6): rc 0, stderr empty, waited 2 s, so done within 5 s (took ${ms}ms)" eval 'rc_is 0 && err_empty && [ "$ms" -lt 5000 ]'
 	for id in 4001 4002 4003 4004 4005_1 4005_0 4011 4012; do
 		need "no answer yet: $id a dim ?" row_has $id "$ESC[2m?$ESC[0m/4G"
 	done
 	need "no answer yet: the unmeasured keep their dim ?" eval 'row_has 4007 "$ESC[2m?$ESC[0m/8G" && row_has 4008 "$ESC[2m?$ESC[0m4G "'
 	need "no answer yet: no banner, nothing else changes" eval 'lacks "unreachable" && footer_is 13 12 1 0 && row_has 4013 " 4G "'
-	mem_run "$d" SQ_TIMEOUT=6 XDG_CACHE_HOME="$cache" -- --color
-	need "a run within 30 s of it asks nothing, shows the same" eval 'rc_is 0 && [ "$(calls sstat)" -eq 0 ] && row_has 4002 "$ESC[2m?$ESC[0m/4G" && row_has 4001 "$ESC[2m?$ESC[0m/4G"'
+	need "the round runs on in the background" round_running
+	mem_run "$d" SQ_TIMEOUT=6 -SQ_WAIT XDG_CACHE_HOME="$cache" -- --color
+	need "a run meanwhile asks nothing, shows the same" eval 'rc_is 0 && [ "$(calls sstat)" -eq 0 ] && row_has 4002 "$ESC[2m?$ESC[0m/4G" && row_has 4001 "$ESC[2m?$ESC[0m/4G"'
+	rounds_end
 	# the allocation call failing, or answering what cannot be read: every own
 	# running row a red !, MEM as it was
 	for how in "exit 1" "unreadable, exit 0" "cut off, exit 0"; do
@@ -6294,8 +6320,9 @@ c_jobmem_compact_arrays() {
 # mirror_at: which squeue call of the run the mirror call was, for env_of
 mirror_at() { gawk -F'\t' '$1 == "CALL" && $2 == "squeue" { c++ } $1 == "CALL" && $2 == "squeue" && /tres-alloc/ && !/StateCompact/ { print c; exit }' "$LOG"; }
 # One sstat -j a job, every call within one budget from the first, a job it does
-# not reach reading as a call that timed out, min(SQ_TIMEOUT, 2) s.  memalloc as
-# fsill, asked by id: flye first, so
+# not reach reading as a call that timed out: min(SQ_TIMEOUT, 2) s where sq keeps
+# no state (HOME unset, here), 60 s in a round, whose cases read the bound off
+# timeout's argv (round_bound).  memalloc as fsill, asked by id: flye first, so
 # a sstat.11895 of its own is the first call's answer
 jobmem_lists_fx() {   # jobmem_lists_fx NAME SSTAT-OF-FLYE: the fixture's directory
 	local d=$T_DIR/fx-$1 f
@@ -6351,7 +6378,360 @@ real_lines() {
 	printf '%s\\n' "@stderr sstat: error: slurm_job_step_stat: there was an error with the request to fb2-bioinf rc = $2" \
 		"@stderr sstat: error: problem getting step_layout for StepId=$1: $2"
 }
+wait_env() { printf '%s\n' "SQ_WAIT=$1"; }   # wait_env SECONDS: the words for sq_run: sq's wait cut to that (wait.bash)
+since_of() { cut -d' ' -f1 "$1/sq/memreadings.run/since" 2>/dev/null; }   # since_of CACHE: the running round's start
+slow_fx() {   # slow_fx SECONDS [FROM]: FROM's answers, SECONDS late (fixture jobmem by default)
+	mem_fixture "${2:-jobmem}" sstat "@hang $1\n@include $fixtures/${2:-jobmem}/sstat"
+}
+# a fixture whose sstat answers once FILE is there.  No clock in it, so a round
+# is still running for as long as a case looks, however loaded the host
+gate_fx() {   # gate_fx FILE [FROM]
+	rm -f "$1"
+	mem_fixture "${2:-jobmem}" sstat "@await $1\n@include $fixtures/${2:-jobmem}/sstat"
+}
 memuse_of() { gawk -F '\t' -v id="$2" '$1 == id' "$1/sq/memreadings" 2>/dev/null; }   # memuse_of CACHE ID: its line
+c_round_late() {
+	T_TITLE="a slow sstat: the last good reading stands, marked, while it runs detached; sq waits min(SQ_TIMEOUT, 2) s, not sstat; its reading is there on the next run, unmarked; with none yet, ?"
+	local cache=$T_DIR/cache d snap=$T_DIR/cache/sq/memreadings short; mapfile -t short < <(wait_env 0.1)
+	d=$(gate_fx "$T_DIR/gate")
+	snap_put "$cache" 40 "11898 ok 13741824000 40" "11904 ok $((2 * GiB)) 40" "11903 ok $((2 * GiB)) 40"
+	local at t0s=$(( $(epoch_now) - 5 ))
+	mem_run "$d" "${short[@]}" XDG_CACHE_HOME="$cache" -- --color
+	need "rc 0, stderr empty, the wait, not sstat's 1.5 s: 2 s asked of read, and the round still running" eval 'rc_is 0 && err_empty && [ "$(gawk -F "\t" "\$1 == \"WAIT\" { print \$2 }" "$LOG")" = 2.000000 ] && round_running'
+	need "the last good reading, a dim ~ before it, in its own colour" eval 'row_has 11898 "$ESC[2m~$ESC[0m$ESC[32m13/32G$ESC[0m" && [ "$(mem_of 11898)" = "~13/32G" ]'
+	need "the same width as a reading of the moment: one space of the padding gone" row_has 11904 "  $ESC[2m~$ESC[0m$ESC[32m2/16G$ESC[0m"
+	need "no reading in the snapshot: a dim ?" row_has 11902 "$ESC[2m?$ESC[0m/64G"
+	need "the round runs on, the marker there" eval 'round_running && [ -d "$cache/sq/memreadings.run" ]'
+	section queue | sed -n 2p > "$T_DIR/head.marked"
+	waits_for 5 eval '[ "$(epoch_now)" -gt "$(since_of "$cache")" ]'    # a second past its start, so a reading dated by its end would show
+	: > "$T_DIR/gate"
+	need "it ends by itself and removes the marker; the state dir holds the snapshot alone" eval 'waits_for 10 round_done && [ "$(ls -A "$cache/sq")" = memreadings ]'
+	need "sstat asked once a job, one id a call, all eight" eval 'sstat_asked 11895 11898 11902 11903 11904 11905 11906 11908'
+	need "the snapshot: the end on line 1, the reading dated by the start, earlier" eval 'at=$(cut -f4 <<< "$(memuse_of "$cache" 11898)") && [ "$at" -lt "$(head -n 1 "$snap")" ] && [ "$at" -ge "$((t0s))" ] && [ "$(cut -f3 <<< "$(memuse_of "$cache" 11898)")" = 33260224512 ]'
+	memuse_aged "$snap" 10    # so the case's 30 s stay clear of a clock step
+	mem_run "$d" "${short[@]}" XDG_CACHE_HOME="$cache" -- --color
+	need "the next run: no call, the new reading, nothing before it" eval 'rc_is 0 && [ "$(calls sstat)" -eq 0 ] && row_has 11898 "$ESC[31m  31/32G$ESC[0m"'
+	need "... the columns as they stood with the widest cell marked: nothing moves under watch" eval '[ "$(section queue | sed -n 2p)" = "$(cat "$T_DIR/head.marked")" ]'
+	# a first run, no snapshot at all
+	rm -f "$snap" "$T_DIR/gate"
+	mem_run "$d" "${short[@]}" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+	need "no snapshot: every measured job ?, the round started" eval 'rc_is 0 && [ "$(mem_of 11898) $(mem_of 11902)" = "?/32G ?/64G" ] && round_running'
+	: > "$T_DIR/gate"
+	need "... and it ends by itself" waits_for 10 round_done
+	mem_run "$d" "${short[@]}" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+	need "... the next run reads" eval 'rc_is 0 && [ "$(mem_of 11898)" = 31/32G ]'
+	# a fast sstat: the run that starts it shows its answer, however old the last
+	snap_put "$cache" 200 "11898 ok $GiB 200"
+	mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+	need "a fast sstat: this very run shows its answer, unmarked, nothing left" eval 'rc_is 0 && [ "$(mem_of 11898)" = 31/32G ] && [ "$(ls -A "$cache/sq")" = memreadings ]'
+}
+c_round_one() {
+	T_TITLE="one round at a time per user: a run beside it asks nothing and does not wait; a dead one's marker is cleared by its age or when it cannot be read, in whatever shape; four sq at once start one"
+	local cache=$T_DIR/cache mark=$T_DIR/cache/sq/memreadings.run d how r n short; mapfile -t short < <(wait_env 0.1)
+	d=$(slow_fx 20)
+	snap_put "$cache" 40 "11898 ok $GiB 40"
+	mem_run "$d" "${short[@]}" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+	need "the first run starts the round" eval 'rc_is 0 && sstat_round && round_running && [ -d "$mark" ]'
+	mem_run "$d" "${short[@]}" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+	need "a run beside it: rc 0, no call, the last reading, no wait for a round it did not start" eval '
+		rc_is 0 && [ "$(calls sstat)" -eq 0 ] && [ -z "$(round_of)" ] && [ "$(mem_of 11898)" = ~1/32G ] && ! grep -q "^WAIT" "$LOG"'
+	rounds_end
+	need "killed outright, the round leaves its marker" test -d "$mark"
+	mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+	need "a young marker with nothing running: taken as running, no call" eval '[ "$(calls sstat)" -eq 0 ]'
+	for how in old future near-future no-since garbled huge overflow octal zeros fifosince file fifo link empty; do
+		rm -rf "$mark"; mkdir -p "$mark"
+		case $how in
+			old)        echo $(( $(epoch_now) - 80 )) > "$mark/since" ;;
+			future)     echo $(( $(epoch_now) + 80 )) > "$mark/since" ;;
+			near-future) echo $(( $(epoch_now) + 5 )) > "$mark/since" ;;
+			no-since)   : > "$mark/x" ;;
+			garbled)    echo soon > "$mark/since" ;;
+			huge)       echo 123456789012345678901234567890 > "$mark/since" ;;
+			overflow)   echo 9223372036854775808 > "$mark/since" ;;
+			octal)      echo 08 > "$mark/since" ;;
+			zeros)      printf '%016d\n' "$(epoch_now)" > "$mark/since" ;;
+			fifosince)  mkfifo "$mark/since" ;;
+			file)       rmdir "$mark"; echo x > "$mark" ;;
+			fifo)       rmdir "$mark"; mkfifo "$mark" ;;
+			link)       rmdir "$mark"; ln -s /nonexistent/sq "$mark" ;;
+			empty)      ;;
+		esac
+		snap_put "$cache" 40 "11898 ok $GiB 40"
+		mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+		if [ $how = near-future ]; then
+			need "a marker 5 s ahead (a clock of another host): running, no call" eval 'rc_is 0 && err_empty && [ "$(calls sstat)" -eq 0 ]'
+		else
+			need "a marker $how: dead, cleared, a round, its reading" eval 'rc_is 0 && err_empty && sstat_round && [ "$(mem_of 11898)" = 31/32G ] && [ "$(ls -A "$cache/sq")" = memreadings ]'
+		fi
+	done
+	rm -rf "$mark"
+	# a marker with leading zeros, a live one's since read as decimal
+	mkdir -p "$mark"; printf '0%s\n' "$(epoch_now)" > "$mark/since"; snap_put "$cache" 40 "11898 ok $GiB 40"
+	mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+	need "since with a leading zero: decimal, alive, no complaint" eval 'rc_is 0 && err_empty && [ "$(calls sstat)" -eq 0 ]'
+	rm -rf "$mark"
+	# a marker that cannot be removed: not another round, so the foreground
+	mkdir -p "$mark"; echo 1 > "$mark/since"; chmod 555 "$mark"; snap_put "$cache" 40 "11898 ok $GiB 40"
+	mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+	need "a marker sq cannot remove: no round, sstat in the foreground, the reading" eval 'rc_is 0 && err_empty && [ -z "$(round_of)" ] && sstat_round && [ "$(mem_of 11898)" = 31/32G ]'
+	chmod 755 "$mark"; rm -rf "$mark"
+	# the race the rename decides: another sq's marker lands after this one looked
+	mkdir -p "$T_DIR/cpbin"
+	cat > "$T_DIR/cpbin/cp" <<EOF
+#!/usr/bin/env bash
+case \${2##*/} in memlists) mkdir -p "$mark" && echo "\$(printf '%(%s)T' -1)" > "$mark/since" ;; esac
+exec $(command -v cp) "\$@"
+EOF
+	chmod +x "$T_DIR/cpbin/cp"
+	snap_put "$cache" 40 "11898 ok $GiB 40"
+	mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" PATH="$T_DIR/cpbin:$here/bin:$PATH" -- --no-color
+	need "a marker made in the moment after sq looked: rename refuses, no round, its own temporary gone" eval '
+		rc_is 0 && err_empty && [ -z "$(round_of)" ] && [ "$(calls sstat)" -eq 0 ] && [ "$(mem_of 11898)" = ~1/32G ] && [ "$(ls -A "$cache/sq" | paste -sd" ")" = "memreadings memreadings.run" ]'
+	rm -rf "$mark"
+	# no marker made, for want of room: cp fails; nothing left of it
+	mkdir -p "$T_DIR/cpfail"
+	cat > "$T_DIR/cpfail/cp" <<EOF
+#!/usr/bin/env bash
+case \${2##*/} in memlists) exit 1 ;; esac
+exec $(command -v cp) "\$@"
+EOF
+	chmod +x "$T_DIR/cpfail/cp"
+	snap_put "$cache" 40 "11898 ok $GiB 40"
+	mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" PATH="$T_DIR/cpfail:$here/bin:$PATH" -- --no-color
+	need "the marker cannot be filled: the foreground, its temporary gone" eval 'rc_is 0 && err_empty && [ -z "$(round_of)" ] && [ "$(mem_of 11898)" = 31/32G ] && [ "$(ls -A "$cache/sq")" = memreadings ]'
+	# TERM at sq while the marker is made: its temporary directory goes too
+	mkdir -p "$T_DIR/cpterm"
+	cat > "$T_DIR/cpterm/cp" <<EOF
+#!/usr/bin/env bash
+case \${2##*/} in memlists) kill -TERM \$PPID; sleep 0.2 ;; esac
+exec $(command -v cp) "\$@"
+EOF
+	chmod +x "$T_DIR/cpterm/cp"
+	snap_put "$cache" 40 "11898 ok $GiB 40"
+	mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" PATH="$T_DIR/cpterm:$here/bin:$PATH" -- --no-color
+	need "TERM at sq as it fills the marker: no temporary left" eval '[ "$(ls -A "$cache/sq")" = memreadings ]'
+	# four at once, nothing in the way but the marker
+	snap_put "$cache" 40 "11898 ok $GiB 40"
+	d=$(slow_fx 1)
+	local -a runs=()
+	for n in 1 2 3 4; do
+		sq_start "$d" SQSTUB_UID=1041 "${short[@]}" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color; runs+=("$RUN")
+	done
+	for r in "${runs[@]}"; do sq_finish "$r" 20; done
+	n=$(cat "$T_DIR"/run*/log | grep -c '^DETACHED' )
+	need "four at once: every run rc 0, one round more in all" eval 'waits_for 10 eval "[ -z \"\$(rounds_left)\" ]" && [ -s "$cache/sq/memreadings" ] && [ "$(cat "${runs[@]/%//log}" | grep -c "^DETACHED")" = 1 ] && [ "$(cat "${runs[@]/%//log}" | grep -c "^CALL	sstat")" = 8 ] && [ ! -e "$mark" ]'
+}
+# a command line of sq under sq_env, as a shell would run it
+sq_q() { printf '%q ' env -i "${ENVLIST[@]}" "$sq" "${SQ_ARGV[@]}"; }
+c_round_detached() {
+	T_TITLE="the detached round holds nothing of sq's: a pipe, \$(sq), a caller's other descriptor all end with sq; its descriptors, session and terminal by /proc and ps; sq's signals do not reach it, nor sq's tmp"
+	local d cache=$T_DIR/cache how t0 ms pid fds sig r short; mapfile -t short < <(wait_env 0.1)
+	d=$(slow_fx 20)
+	for how in 'pipe' 'head' 'subst' 'fd3' 'fd200' 'stdin' 'closed' 'stderr-pipe'; do
+		rm -rf "$cache"; snap_put "$cache" 40 "11898 ok $GiB 40"
+		sq_env "$d" SQSTUB_UID=1041 "${short[@]}" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+		t0=$(up_ms)
+		case $how in
+			pipe)    "$bound" 25 bash -c "$(sq_q) | cat > /dev/null" ;;
+			head)    "$bound" 25 bash -c "$(sq_q) | head -n 1 > /dev/null" ;;
+			subst)   "$bound" 25 bash -c "x=\$($(sq_q))" ;;
+			fd3)     "$bound" 25 bash -c "{ $(sq_q) 3>&1 > /dev/null; } | cat > /dev/null" ;;
+			fd200)   "$bound" 25 bash -c "{ $(sq_q) 200>&1 > /dev/null; } | cat > /dev/null" ;;
+			stdin)   "$bound" 25 bash -c "yes | $(sq_q) > /dev/null" ;;
+			closed)  "$bound" 25 bash -c "$(sq_q) <&- >&- 2>&-" ;;
+			stderr-pipe) "$bound" 25 bash -c "$(sq_q) 2>&1 > /dev/null | cat > /dev/null" ;;
+		esac
+		RC=$?; ms=$(( $(up_ms) - t0 ))
+		need "$how: ends with sq, not with the round (rc $RC, ${ms}ms)" eval '[ "$RC" != 124 ] && round_running'
+		rounds_end
+	done
+	# what the round holds
+	rm -rf "$cache"; snap_put "$cache" 40 "11898 ok $GiB 40"
+	mem_run "$d" "${short[@]}" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+	pid=$(round_of)
+	# 9 and its stdin saved above 9 are its own loop over the lists
+	fds=$(cd "/proc/$pid/fd" 2>/dev/null && for f in *; do printf '%s:%s\n' "$f" "$(readlink "$f")"; done | sed -E 's/^8:pipe:.*/8:pipe/; s#^9:.*/memreadings.run/memlists$#9:lists#' | paste -sd' ')
+	need "its descriptors: /dev/null on 0 1 2, the wake pipe on 8, its lists on 9, nothing else (got: $fds)" eval '[[ " $fds " =~ ^\ 0:/dev/null\ 1:/dev/null\ (1[0-9]:/dev/null\ )?2:/dev/null\ 8:pipe\ 9:lists\ $ ]]'
+	need "the marker for its directory, not the one sq ran in" eval '[ "$(readlink "/proc/$pid/cwd")" = "$cache/sq/memreadings.run" ]'
+	need "no code in the state directory; its command line short; its code out of the environment of what it runs" eval '
+		[ -z "$(ls "$cache/sq/memreadings.run" | grep -vxE "since|memlists|memids|sstat|sstat.err|sstat.tmo|memfrom")" ] && [ "$(wc -c < "/proc/$pid/cmdline")" -lt 600 ] &&
+		c=$(ps -s "$pid" -o pid=,comm= | gawk "\$2 == \"timeout\" { print \$1; exit }") && [ -n "$c" ] && ! tr "\0" "\n" < "/proc/$c/environ" | grep -q "^memround_code=" &&
+		tr "\0" "\n" < "/proc/$pid/environ" | grep -aq "^memround_code=" && e=$(wc -c < "/proc/$pid/environ") && [ "$e" -gt 2000 ] && [ "$e" -lt 65536 ]'
+	need "a session of its own, no terminal" eval '[ "$(ps -o sid= -p "$pid" | tr -d " ")" = "$pid" ] && [ "$(ps -o tty= -p "$pid" | tr -d " ")" = "?" ]'
+	need "its working files are in the marker, none in the tmp of sq, which is gone" eval '[ -z "$(ls -A "$RUN/tmp")" ] && [ -s "$cache/sq/memreadings.run/memlists" ] && [ -s "$cache/sq/memreadings.run/since" ]'
+	rounds_end
+	# on a terminal: not sq's tty either, and the hangup at its end does not reach it
+	rm -rf "$cache"; snap_put "$cache" 40 "11898 ok $GiB 40"
+	d=$(gate_fx "$T_DIR/gatept")
+	PTY=1 PTY_ROWS=40 PTY_COLS=100 sq_run "$d" "${short[@]}" TERM=xterm-256color SQSTUB_UID=1041 "${short[@]}" XDG_CACHE_HOME="$cache" -- --no-color
+	pid=$(round_of)
+	need "on a pty: the round outlives the terminal, no controlling tty, no pty on any descriptor" eval '
+		round_running && [ "$(gawk "{ print \$7 }" "/proc/$pid/stat")" = 0 ] && ! ls -l "/proc/$pid/fd" | grep -q "/dev/pts\|/dev/tty\|ptmx"'
+	: > "$T_DIR/gatept"
+	need "... and its round finishes after the hangup: the reading written" eval 'waits_for 10 round_done && [ "$(cut -f3 <<< "$(memuse_of "$cache" 11898)")" = 33260224512 ]'
+	d=$(slow_fx 20)
+	# sq's signals, in the wait; sq's own trap (sq job) and none (the dashboard)
+	for sig in INT:130 HUP:129 TERM:143 KILL:; do
+		for r in dash job; do
+			rm -rf "$cache"; snap_put "$cache" 40 "11950 ok $GiB 40"
+			if [ $r = dash ]; then sq_start "$d" SQSTUB_UID=1041 SQ_TIMEOUT=25 SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+			else
+				local own=$T_DIR/fx-sig; mkdir -p "$own"; cp "$fixtures/sqjob/running-own"/* "$own/"; printf '@hang 20\n' > "$own/sstat"
+				sq_start "$own" SQSTUB_UID=1041 SQ_TIMEOUT=25 XDG_CACHE_HOME="$cache" -- --no-color job 11950
+			fi
+			waits_for 10 eval 'grep -q "^CALL	sstat" "$LOG"'
+			sleep 0.1; kill -"${sig%:*}" "$SQ_PID" 2>/dev/null
+			sq_finish "$RUN" 10
+			need "SIG${sig%:*} at sq ($r), in its wait: sq goes, within 3 s its tmp too, the round runs on" eval '
+				{ [ -z "${sig#*:}" ] || rc_is "${sig#*:}"; } && { [ "$sig$r" = KILL:dash ] || waits_for 3 eval "[ -z \"\$(ls -A \"\$RUN/tmp\")\" ]"; } && round_running'
+			rounds_end
+		done
+	done
+	# it finishes after sq and uses nothing of sq's: the reading is there
+	d=$(gate_fx "$T_DIR/gate")
+	rm -rf "$cache"; snap_put "$cache" 40 "11898 ok $GiB 40"
+	mem_run "$d" "${short[@]}" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+	need "sq gone, its tmp too, the round still running" eval 'rc_is 0 && round_running && [ -z "$(ls -A "$RUN/tmp")" ]'
+	: > "$T_DIR/gate"
+	need "... it writes its reading" eval 'waits_for 10 round_done && [ "$(cut -f3 <<< "$(memuse_of "$cache" 11898)")" = 33260224512 ]'
+	# TERM at the round itself: ends its call, removes its marker
+	d=$(slow_fx 20)
+	rm -rf "$cache"; snap_put "$cache" 40 "11898 ok $GiB 40"
+	mem_run "$d" "${short[@]}" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+	pid=$(round_of); kill -TERM "$pid"
+	need "TERM at the round: its call ended, its marker gone, the snapshot as it was" eval 'waits_for 5 round_done && [ "$(ls -A "$cache/sq")" = memreadings ] && [ "$(cut -f3 <<< "$(memuse_of "$cache" 11898)")" = "$GiB" ]'
+	# a fd sq itself leaves open would reach its later calls: the wake pipe is closed
+	d=$(gate_fx "$T_DIR/gatefd"); : > "$T_DIR/gatefd"
+	rm -rf "$cache"; snap_put "$cache" 40 "11898 ok $GiB 40"
+	mem_run "$d" XDG_CACHE_HOME="$cache" SQSTUB_FDS=1 -- --no-color
+	need "the calls after a round hold no descriptor of its wake pipe" eval 'rc_is 0 && [ "$(grep "^FDS" "$LOG" | tail -n 1 | grep -o pipe: | wc -l)" = "$(grep "^FDS" "$LOG" | head -n 1 | grep -o pipe: | wc -l)" ]'
+}
+c_round_bound() {
+	T_TITLE="sq's bound on a round: timeout -k 2 60, the tool of every call; a hung sstat is cut, one that ignores TERM killed, the marker gone, the last reading kept, the next round 30 s after this one's end"
+	local cache=$T_DIR/cache d t0 ms short; mapfile -t short < <(wait_env 0.1)
+	d=$(slow_fx 20)
+	snap_put "$cache" 40 "11898 ok $GiB 40"
+	mem_run "$d" "${short[@]}" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" PATH="$here/lib/timeout-as:$here/bin:$PATH" SQSTUB_TIMEOUT=log -- --no-color
+	need "the round's first call: timeout -k 2 60 on sstat" eval 'gawk -F "\t" "\$1 == \"TIMEOUT\" && \$2 ~ / -k 2 60 sh -c .* sstat -n -p -a --noconvert -j / { n++ } END { exit n != 1 }" "$LOG"'
+	rounds_end
+	# the second call has what is left of the 60 s, not 60 s
+	rm -rf "$cache"; snap_put "$cache" 40 "11898 ok $GiB 40"
+	mem_run jobmem XDG_CACHE_HOME="$cache" SQ_WIDTH=110 PATH="$here/lib/timeout-as:$here/bin:$PATH" SQSTUB_TIMEOUT=log -- --no-color
+	need "each later call: what is left of the bound (got: $(gawk -F "\t" "\$1 == \"TIMEOUT\" && \$2 ~ / sstat -n / { split(\$2, w, \" \"); print w[4] }" "$LOG" | sed -n 2p))" eval '
+		l=$(gawk -F "\t" "\$1 == \"TIMEOUT\" && \$2 ~ / sstat -n / { split(\$2, w, \" \"); print w[4] }" "$LOG" | sed -n 2p) && [[ $l == 5[0-9].* ]]'
+	rm -rf "$cache"; snap_put "$cache" 40 "11898 ok $GiB 40"
+	# 11898's call alone hangs; the others answer
+	d=$(mem_fixture jobmem sstat "@include $fixtures/jobmem/sstat"); printf '@hang 20\n' > "$d/sstat.11898"
+	for how in "" sstat; do
+		rm -rf "$cache"; snap_put "$cache" 40 "11898 ok $GiB 40"
+		t0=$(up_ms)
+		mem_run "$d" "${short[@]}" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" PATH="$here/lib/timeout-as:$here/bin:$PATH" SQSTUB_TIMEOUT=sstat-short ${how:+SQSTUB_IGNORE_TERM=$how} -- --no-color
+		need "bound cut short, sstat ${how:+ignoring TERM }: rc 0, the round ends by itself" eval 'rc_is 0 && waits_for 20 round_done'
+		ms=$(( $(up_ms) - t0 ))
+		need "... nothing left, the snapshot alone" eval '[ "$(ls -A "$cache/sq")" = memreadings ]'
+		need "... that job's reading kept, its date too, the others read, the round's end on line 1" eval '
+			[ "$(cut -f2,3 <<< "$(memuse_of "$cache" 11898)")" = "ok	$GiB" ] && [ "$(cut -f4 <<< "$(memuse_of "$cache" 11898)")" -lt "$(head -n 1 "$cache/sq/memreadings")" ] && [ "$(cut -f3 <<< "$(memuse_of "$cache" 11904)")" = 17884241920 ]'
+		[ -z "$how" ] || need "... TERM ignored: killed 2 s past it (${ms}ms)" eval '[ "$ms" -ge 2000 ]'
+		memuse_aged "$cache/sq/memreadings" 10    # so the case's 30 s stay clear of a clock step
+		mem_run jobmem "${short[@]}" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+		need "... a run within 30 s of that round asks nothing, shows ~" eval 'rc_is 0 && [ "$(calls sstat)" -eq 0 ] && [ "$(mem_of 11898)" = ~1/32G ]'
+	done
+}
+c_round_writes() {
+	T_TITLE="what a round writes: nothing over the snapshot of a round that started after it, so no reading is lost and no ended job comes back; an ended job goes; a job with no answer keeps its line, the others are read; a snapshot from the future is overwritten"
+	local cache=$T_DIR/cache d snap=$T_DIR/cache/sq/memreadings keep=$T_DIR/newer short; mapfile -t short < <(wait_env 0.1)
+	# late: another round's snapshot lands while this one runs
+	d=$(gate_fx "$T_DIR/gate")
+	snap_put "$cache" 40 "11898 ok $GiB 40" "99999 ok $GiB 40"
+	mem_run "$d" "${short[@]}" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+	need "the round started" round_running
+	waits_for 5 eval '[ "$(epoch_now)" -gt "$(since_of "$cache")" ]'    # a second past its start
+	snap_put "$cache" 0 "11902 ok $GiB 0"; cp "$snap" "$keep"; : > "$T_DIR/gate"
+	need "the round ends, the newer snapshot stands whole: no reading over it, no job added" eval 'waits_for 10 round_done && cmp -s "$snap" "$keep" && [ ! -e "$cache/sq/memreadings.run" ]'
+	# a job gone from the allocation call goes; a job that started since was no line
+	snap_put "$cache" 40 "11898 ok $GiB 40" "99999 ok $GiB 40"
+	mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+	need "a job that ended leaves the snapshot, the seven that answered in it" eval 'rc_is 0 && [ -z "$(memuse_of "$cache" 99999)" ] && [ "$(wc -l < "$snap")" = 8 ]'
+	# one job no answer: its line stands, its neighbours read
+	d=$(mem_fixture jobmem sstat "$(grep -v '^JobID=11898\|^JobID=11904\|^#' "$fixtures/jobmem/sstat")\n$(live_lines 11898.batch)$(live_lines 11904.batch)")
+	snap_put "$cache" 40 "11898 ok $GiB 100" "11895 ok $GiB 100"
+	mem_run "$d" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+	need "the live words on two jobs: a reading stands, marked; a neighbour reads; one with none has no line, ?" eval '
+		rc_is 0 && err_empty && [ "$(mem_of 11898)" = ~1/32G ] && [ "$(mem_of 11895)" = 83/100G ] && [ "$(mem_of 11904)" = ?/16G ] && [ -z "$(memuse_of "$cache" 11904)" ]'
+	# a date 30 s or more ahead counts for nothing: the round replaces it
+	snap_put "$cache" -99 "11898 ok $GiB -99"
+	mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+	need "a snapshot from the future: replaced, the round's readings" eval 'rc_is 0 && sstat_round && [ "$(mem_of 11898)" = 31/32G ] && [ "$(head -n 1 "$snap")" -le "$(epoch_now)" ]'
+	# ... and a job with no answer keeps no line of it: dated after line 1 it would garble what the round read
+	d=$(mem_fixture jobmem sstat "$(live_lines 11898.batch)$(grep -v '^JobID=11898\|^#' "$fixtures/jobmem/sstat")")
+	snap_put "$cache" -99 "11898 ok $GiB -99"
+	mem_run "$d" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+	need "a job with no answer dated 99 s ahead: no line of it, the others read this very run" eval 'rc_is 0 && [ "$(mem_of 11898)" = ?/32G ] && [ "$(mem_of 11895)" = 83/100G ] && [ -z "$(memuse_of "$cache" 11898)" ]'
+	# a reading of a foreground sq dated the very second a round started: not newer, replaced
+	d=$(gate_fx "$T_DIR/gate")
+	snap_put "$cache" 40 "11898 ok $GiB 40"
+	mem_run "$d" "${short[@]}" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+	printf '%s\n11902\tok\t%s\t%s\n' "$(since_of "$cache")" "$GiB" "$(since_of "$cache")" > "$snap"; : > "$T_DIR/gate"
+	need "a reading dated the second a round started does not hold it off" eval 'waits_for 10 round_done && [ "$(cut -f3 <<< "$(memuse_of "$cache" 11898)")" = 33260224512 ]'
+	# the snapshot garbled part way: no line of it is kept
+	d=$(mem_fixture jobmem sstat "$(live_lines 11898.batch)$(grep -v '^JobID=11898\|^#' "$fixtures/jobmem/sstat")")
+	printf '%s\n11898\tok\t%s\t%s\njunk\n' $(( $(epoch_now) - 40 )) "$GiB" $(( $(epoch_now) - 40 )) > "$snap"
+	mem_run "$d" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+	need "a garbled snapshot: no line of it stands" eval 'rc_is 0 && [ -z "$(memuse_of "$cache" 11898)" ] && [ "$(mem_of 11898)" = ?/32G ]'
+	# no regular file by now: the round must not hang on a FIFO
+	d=$(gate_fx "$T_DIR/gate")
+	snap_put "$cache" 40 "11898 ok $GiB 40"
+	mem_run "$d" "${short[@]}" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+	rm -f "$snap"; mkfifo "$snap"; : > "$T_DIR/gate"
+	need "a FIFO where the snapshot was: the round ends all the same" waits_for 10 round_done
+	rm -f "$snap"
+	# what cannot be read is no snapshot: it heals
+	snap_put "$cache" 40 "11898 ok $GiB 40"; chmod 000 "$snap"
+	mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+	need "an unreadable snapshot: replaced, the readings" eval 'rc_is 0 && err_empty && [ "$(mem_of 11898)" = 31/32G ] && [ -r "$snap" ]'
+	# the merge failing, as on a full disk: the snapshot stays whole
+	mkdir -p "$T_DIR/gawkbin"
+	cat > "$T_DIR/gawkbin/gawk" <<EOF
+#!/usr/bin/env bash
+case " \$* " in *" call="*) exit 2 ;; esac
+exec $(command -v gawk) "\$@"
+EOF
+	chmod +x "$T_DIR/gawkbin/gawk"; snap_put "$cache" 40 "11898 ok $GiB 40"; cp "$snap" "$keep"
+	mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" PATH="$T_DIR/gawkbin:$here/bin:$PATH" -- --no-color
+	need "the merge failing: the snapshot stays, no round's marker left" eval 'rc_is 0 && cmp -s "$snap" "$keep" && [ "$(ls -A "$cache/sq")" = memreadings ]'
+	# a foreground write failing on the way to the temporary
+	mkdir -p "$T_DIR/catbin"
+	cat > "$T_DIR/catbin/cat" <<EOF
+#!/usr/bin/env bash
+case \${1##*/} in memnext) exit 1 ;; esac
+exec $(command -v cat) "\$@"
+EOF
+	chmod +x "$T_DIR/catbin/cat"; printf 'command() { [ "$2" != setsid ] || return 1; builtin command "$@"; }\n. %q\n' "$work/wait.bash" > "$T_DIR/nosetsid.bash"
+	mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" PATH="$T_DIR/catbin:$here/bin:$PATH" BASH_ENV="$T_DIR/nosetsid.bash" -- --no-color
+	need "a failed write in the foreground: the snapshot stays" eval 'rc_is 0 && cmp -s "$snap" "$keep" && [ "$(ls -A "$cache/sq")" = memreadings ]'
+	# the build before keeps its file, this one never reads it
+	rm -f "$snap"; printf '%s\n11898\tok\t%s\n' "$(epoch_now)" "$GiB" > "$cache/sq/memuse"; cp "$cache/sq/memuse" "$keep"
+	mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+	need "the file of the build before: neither read nor touched" eval 'rc_is 0 && sstat_round && [ "$(mem_of 11898)" = 31/32G ] && cmp -s "$cache/sq/memuse" "$keep"'
+	rm -f "$cache/sq/memuse"
+	# a reclaimed round: its marker gone, it publishes nothing and removes nothing of another's
+	local d2 p1 mark=$cache/sq/memreadings.run
+	rm -rf "$cache"; snap_put "$cache" 40 "11898 ok $GiB 40"
+	d=$(gate_fx "$T_DIR/gateA"); d2=$(gate_fx "$T_DIR/gateB")
+	mem_run "$d" "${short[@]}" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+	p1=$(round_of); read -r x t < "$mark/since"; printf '%s %s\n' $(( $(epoch_now) - 80 )) "$t" > "$mark/since"
+	mem_run "$d2" "${short[@]}" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+	need "a clock step past memdead: the live round reclaimed, a second started" eval 'rc_is 0 && round_running && [ -d "$mark" ]'
+	cp "$snap" "$keep"; : > "$T_DIR/gateA"
+	need "the first round ends, its files gone: nothing published, the other marker stands" eval 'waits_for 10 eval "[ -z \"\$(leftovers "$p1")\" ]" && cmp -s "$snap" "$keep" && [ -s "$mark/memlists" ] && round_running'
+	: > "$T_DIR/gateB"
+	need "the second round publishes" eval 'waits_for 10 round_done && [ "$(cut -f3 <<< "$(memuse_of "$cache" 11898)")" = 33260224512 ] && [ ! -e "$mark" ]'
+	# a garbled one: as none
+	printf 'junk\n' > "$snap"
+	mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+	need "a garbled snapshot: replaced" eval 'rc_is 0 && [ "$(wc -l < "$snap")" = 8 ]'
+}
 c_round_classes() {
 	T_TITLE="what is a timeout and what a failed call: the line after a timeout that names no job reads late, whatever its words; couldn't get steps late; no steps late; by the exit, the rows; each after a good reading and with none"
 	local cache=$T_DIR/cache d base="@include $fixtures/jobmem-outcomes/sstat" want s=4001.batch l
@@ -6421,7 +6801,7 @@ PIN
 	printf 'BASH_ENV=%s' "$T_DIR/pin.bash"
 }
 c_round_age() {
-	T_TITLE="a reading's age, on sq's own clock pinned: 29 s plain, 30 s ~, 299 s ~, 300 s ?; failed since: ! before it to 299 s, then in its place; due at 30 s either side of now; a reading ahead reads as of the moment, its age 0"
+	T_TITLE="a reading's age, on sq's own clock pinned: 29 s plain, 30 s ~, 299 s ~, 300 s ?; failed since: ! before it to 299 s, then in its place; the marker dead at 70 s, not 69; due at 30 s either side of now; a reading ahead reads as of the moment, its age 0"
 	local cache=$T_DIR/cache snap=$T_DIR/cache/sq/memreadings now=1800000000 bash_env d
 	bash_env=$(pin_epoch_env)
 	snap1() {   # snap1 SAID READ-AGE
@@ -6439,11 +6819,21 @@ c_round_age() {
 	# sq job's words
 	due() {   # due AGE WANT-CALLS
 		mkdir -p "$cache/sq"; printf '%s\n11898\tok\t%s\t%s\n' "$((now - $1))" "$GiB" "$((now - $1))" > "$snap"
+		rm -rf "$cache/sq/memreadings.run"
 		mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" SQ_FAKE_NOW=$now "$bash_env" -- --no-color
 		local want=$2
 		need "a round $1 s old: $2 sstat calls" eval 'rc_is 0 && [ "$(calls sstat)" -eq "$want" ]'
 	}
 	due 29 0; due 30 8
+	dead() {   # dead AGE WANT-CALLS
+		snap1 ok 40; sed -i "1s/.*/$((now - 40))/" "$snap"
+		rm -rf "$cache/sq/memreadings.run"; mkdir -p "$cache/sq/memreadings.run"; echo "$((now - $1))" > "$cache/sq/memreadings.run/since"
+		mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" SQ_FAKE_NOW=$now "$bash_env" -- --no-color
+		local want=$2
+		need "a marker $1 s old: $2 sstat calls" eval 'rc_is 0 && [ "$(calls sstat)" -eq "$want" ]'
+	}
+	dead 69 0; dead 70 8; dead -69 0; dead -70 8
+	rm -rf "$cache/sq/memreadings.run"
 	# a snapshot from the future: a clock stepped back, another host, up to 29 s; from 30 no snapshot
 	ahead() {   # ahead SECONDS WANT WANT-CALLS
 		local want=$2 calls=$3
@@ -6452,6 +6842,7 @@ c_round_age() {
 		need "a snapshot $1 s ahead: $2, $3 sstat calls, its reading of the moment" eval 'rc_is 0 && [ "$(mem_of 11898)" = "$want" ] && [ "$(calls sstat)" -eq "$calls" ]'
 	}
 	ahead 2 1/32G 0; ahead 29 1/32G 0; ahead 30 31/32G 8
+	rm -rf "$cache/sq/memreadings.run"
 	# the clock stepped back during a round: its end before its start
 	rm -f "$snap"
 	mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" SQ_FAKE_NOW=$now SQ_FAKE_END=$((now - 5)) "$bash_env" -- --no-color
@@ -6485,6 +6876,61 @@ c_round_rotate() {
 	mem_run "$d" "$fr" XDG_CACHE_HOME="$cache" -- --no-color
 	need "a stop at 11902 is the start of the next round, ahead of the two with the oldest readings" eval 'rc_is 0 && sstat_asked 11902 11903 11904'
 	need "... three late jobs of old readings did not take its place" eval '[ "$(cut -f3 <<< "$(memuse_of "$cache" 11902)")" != "" ] && [ "$(cut -f3 <<< "$(memuse_of "$cache" 11895)")" = "$GiB" ]'
+}
+c_round_none() {
+	T_TITLE="no round: with no usable state directory, a snapshot that is no file, a directory sq cannot write in or no setsid, sstat in the foreground within min(SQ_TIMEOUT, 2) s, each run, no marker; a timeout there ?, a failure !; the wait by SQ_TIMEOUT"
+	local cache=$T_DIR/cache d f short; mapfile -t short < <(wait_env 0.1)
+	d=$(slow_fx 20 jobmem)
+	mem_run "$d" SQ_TIMEOUT=1 SQ_WIDTH=110 -HOME PATH="$here/lib/timeout-as:$here/bin:$PATH" SQSTUB_TIMEOUT=log -- --no-color
+	need "no HOME: no round, sstat in the foreground, the first call bounded by SQ_TIMEOUT, the rest not reached, ?" eval 'rc_is 0 && err_empty && [ -z "$(round_of)" ] && sstat_asked 11895 && [ "$(mem_of 11898)" = ?/32G ] &&
+		gawk -F "\t" "\$1 == \"TIMEOUT\" && \$2 ~ / -k 2 1 sh -c .* sstat -n / { n++ } END { exit n != 1 }" "$LOG"'
+	mem_run jobmem SQ_WIDTH=110 -HOME -- --no-color
+	need "no HOME, sstat answering: the reading, no mark" eval 'rc_is 0 && [ -z "$(round_of)" ] && [ "$(mem_of 11898)" = 31/32G ]'
+	mem_run jobmem-outcomes SQ_WIDTH=110 -HOME -- --no-color
+	need "no HOME, sstat failing: !" eval 'rc_is 0 && [ "$(mem_of 4002)" = !/4G ] && [ "$(mem_of 4001)" = 1/4G ]'
+	# the snapshot a directory
+	mkdir -p "$cache/sq/memreadings"
+	mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+	need "the snapshot a directory: no round, the reading, nothing beside it" eval 'rc_is 0 && err_empty && [ -z "$(round_of)" ] && [ "$(mem_of 11898)" = 31/32G ] && [ "$(ls -A "$cache/sq")" = memreadings ]'
+	rmdir "$cache/sq/memreadings"
+	# a directory sq cannot write in: reads its snapshot, cannot mark
+	snap_put "$cache" 40 "11898 ok $GiB 40"; chmod 555 "$cache/sq"
+	mem_run "$d" SQ_TIMEOUT=1 SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+	need "a read-only state directory: no round, sstat in the foreground, its last reading stands" eval 'rc_is 0 && err_empty && [ -z "$(round_of)" ] && sstat_asked 11895 && [ "$(mem_of 11898)" = ~1/32G ]'
+	chmod 755 "$cache/sq"
+	# no setsid: the same, and the snapshot is written
+	printf 'command() { [ "$2" != setsid ] || return 1; builtin command "$@"; }\n. %q\n' "$work/wait.bash" > "$T_DIR/nosetsid.bash"
+	snap_put "$cache" 40 "11898 ok $GiB 40"
+	mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" BASH_ENV="$T_DIR/nosetsid.bash" -- --no-color
+	need "no setsid: no round, the reading, the snapshot written" eval 'rc_is 0 && err_empty && [ -z "$(round_of)" ] && [ "$(mem_of 11898)" = 31/32G ] && [ "$(cut -f3 <<< "$(memuse_of "$cache" 11898)")" = 33260224512 ] && [ "$(ls -A "$cache/sq")" = memreadings ]'
+	# the wait by SQ_TIMEOUT
+	d=$(slow_fx 20)
+	for f in 0:2.000000 7:2.000000 1.5:1.500000 2:2.000000; do
+		rm -rf "$cache"; snap_put "$cache" 40 "11898 ok $GiB 40"
+		mem_run "$d" "${short[@]}" SQ_TIMEOUT=${f%:*} SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+		need "SQ_TIMEOUT=${f%:*}: the wait ${f#*:} s" eval 'rc_is 0 && [ "$(gawk -F "\t" "\$1 == \"WAIT\" { print \$2 }" "$LOG")" = "${f#*:}" ] && [ "$(mem_of 11898)" = ~1/32G ]'
+		rounds_end
+	done
+}
+c_round_refresh() {
+	T_TITLE="which refresh does what: no MEM, a cluster selection, no own running job, a fresh snapshot or no job sq measures start nothing"
+	local cache=$T_DIR/cache d f short; mapfile -t short < <(wait_env 0.1)
+	d=$(slow_fx 20)
+	snap_put "$cache" 40 "11898 ok $GiB 40"; cp "$cache/sq/memreadings" "$T_DIR/before"
+	for f in "-o %i,%j" "-M c1" "--federation" ; do
+		mem_run "$d" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color $f
+		need "$f: no allocation call, no round, the snapshot as it was" eval 'rc_is 0 && [ "$(calls alloc)$(calls sstat)" = 00 ] && [ -z "$(round_of)" ] && cmp -s "$T_DIR/before" "$cache/sq/memreadings"'
+	done
+	sq_run "$d" SQSTUB_UID=4242 XDG_CACHE_HOME="$cache" --
+	need "not the uid of a running job: no round" eval 'rc_is 0 && [ -z "$(round_of)" ] && [ "$(calls sstat)" = 0 ]'
+	snap_put "$cache" 10 "11898 ok $GiB 10"
+	mem_run "$d" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+	need "a fresh snapshot: the allocation asked, no round" eval 'rc_is 0 && [ "$(calls alloc)" = 1 ] && [ -z "$(round_of)" ] && [ "$(mem_of 11898)" = 1/32G ]'
+	# own running jobs, none measured (several nodes): nothing to ask, a due snapshot stays as it is
+	snap_put "$cache" 40; cp "$cache/sq/memreadings" "$T_DIR/before"
+	f=$(mem_fixture jobmem squeue-alloc '@defaults StateCompact=R; NumNodes=2; tres_alloc=cpu=1,mem=4G,node=2,billing=1\nJobID=11898\nJobID=11904')
+	mem_run "$f" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+	need "own jobs, none measured: no round, the snapshot as it was" eval 'rc_is 0 && [ -z "$(round_of)" ] && [ "$(calls sstat)" = 0 ] && cmp -s "$T_DIR/before" "$cache/sq/memreadings" && [ ! -e "$cache/sq/memreadings.run" ]'
 }
 c_round_screens() {
 	T_TITLE="the marks on every form: decimal, whole, allocation alone, a cell with no padding to give; a folded array; COMPACT keeps an older reading at risk; sq job's words: its age, ! and its note, too old"
@@ -7624,9 +8070,9 @@ c_job_contract() {   # Q0
 		sq_finish "$RUN" 20
 		need "SIG${sig%:*} during squeue: rc ${sig#*:}, nothing left, the tmp dir gone" eval 'rc_is '"${sig#*:}"' && nothing_at_exit && waits_for 3 nothing_left && [ -z "$(ls -A "$RUN/tmp")" ]'
 	done
-	# killed outright, during squeue's call, sacct's, and JOBMEM's sstat: no
-	# EXIT cleanup, so the sentinel ends the call in flight within a tick (its
-	# budget, 25 s, is far off) and removes the tmp dir
+	# killed outright, during squeue's call, sacct's, and JOBMEM's wait for a
+	# round: no EXIT cleanup, so the sentinel ends the call in flight within a
+	# tick (its budget, 25 s, is far off) and removes the tmp dir
 	local own=$T_DIR/fx-killown f9
 	mkdir -p "$own"; cp "$jfx/running-own"/* "$own/"; printf '@hang 30\n' > "$own/sstat"
 	for f9 in "$fx:squeue" "$(job_fx hangacct sacct <<<'@hang 30'):sacct" "$own:sstat"; do
@@ -7635,6 +8081,7 @@ c_job_contract() {   # Q0
 		sleep 0.3; kill -KILL "$SQ_PID" 2>/dev/null
 		need "SIGKILL during ${f9##*:}: within 3 s the tmp dir gone and nothing left of the call" eval '
 			waits_for 3 eval "[ -z \"\$(ls -A \"\$RUN/tmp\")\" ]" && waits_for 3 nothing_left'
+		[ "${f9##*:}" != sstat ] || { need "... the detached round is not sq's call: it runs on" round_running; rounds_end; }
 		sq_finish "$RUN" 10
 	done
 }
@@ -12886,7 +13333,7 @@ c_gawk_arg_limit() {
 	need "17 000 own running jobs: rc 0, stderr empty (no 'Argument list too long'), flye read 83/100G" eval '
 		rc_is 0 && err_empty && rows queue | grep -qE "^ +11895 +flye +fsill +RUNNING .* 83/100G "'
 	need "... sstat asked one id a call, as far as the budget went, and the next round is told where to go on" eval '
-		[ "$(sstat_ids | wc -l)" = 3 ] && [ "$(sstat_ids | grep -c ,)" = 0 ]'
+		[ "$(sstat_ids | wc -l)" = 3 ] && [ "$(sstat_ids | grep -c ,)" = 0 ] && round_done'
 	fx=$(jfx_copy arglen-o resources-11964); o_path "$fx" nojson
 	why_run "$fx" "${argenv[@]}" GAWK_RUN=job $O_ENV -- --no-color job 11964
 	need "sq job 11964 on scontrol -o (no --json): rc 0, its report" eval 'rc_is 0 && plain | head -n 1 | grep -q "^▌ 11964"'
@@ -13698,7 +14145,7 @@ cases=(
 	exit_labels exit_compact exit_garbage exit_fallback exit_unread exit_edges job_exit_unread log_exit_unread exit_docs
 	nodes_dup_apart nodes_dup_adjacent nodes_dup_digest nodes_dup_drained node_one_dup nodes_dup_compact nodes_dup_cntrl nodes_dup_unreadable nodes_dup_differ
 	jobmem_screens jobmem_gates jobmem_throttle jobmem_outcomes jobmem_forms jobmem_compact_arrays
-	jobmem_lists round_classes round_age round_rotate round_screens memalloc_screens memalloc_call memalloc_fail memalloc_fold memalloc_narrow memalloc_floor_M
+	jobmem_lists round_late round_one round_detached round_bound round_writes round_classes round_age round_rotate round_none round_refresh round_screens memalloc_screens memalloc_call memalloc_fail memalloc_fold memalloc_narrow memalloc_floor_M
 	sub_dispatch sub_stray log_follow log_now log_not_regular log_syntax log_paths log_not_utf8 log_stream
 	job_screens job_contract job_select job_branches job_own job_notes job_pss job_sources
 	why_screens why_clock_step why_calls why_tail why_tail_file why_not_utf8 why_ctl_o job_passes why_tail_hung clock_frozen clock_fail_read clock_inventory clock_at why_forged why_nodes_json why_nodes_figures why_pending why_dep
@@ -13726,7 +14173,7 @@ timed_cases=" squeue_hangs squeue_ignores_term bell_probe_killed scrub_bounded t
 	log_follow log_now log_not_regular log_not_utf8 log_stream job_contract clock_frozen clock_fail_read
 	why_nodes_json why_tail_hung why_budget why_parallel why_signals job_screens why_parent_hang why_parent_bound why_parent_own
 	nodes_o_fail nodes_o_bounds stub_fast nodes_o_cost compact_prompt_row jobmem_lists
-	round_rotate "
+	round_late round_one round_detached round_bound round_writes round_rotate round_none round_refresh "
 timed_cases=" $(printf '%s ' $timed_cases)"       # one space around each name
 for c in $timed_cases; do
 	[[ " ${cases[*]} " == *" $c "* ]] || { echo "run.sh: timed_cases names $c, which is no case" >&2; exit 2; }
@@ -13762,6 +14209,10 @@ run_case() {
 	for sid in $T_SIDS; do
 		[ -z "$(leftovers "$sid")" ] || { T_FAIL+=("left running: $(leftovers "$sid" | paste -sd';')"); session_kill "$sid"; }
 	done
+	# and so is a detached round: a fast one is about to end by itself
+	if [ -n "$(round_pids)" ] && ! waits_for 3 eval '[ -z "$(rounds_left)" ]'; then
+		T_FAIL+=("a detached round left running: $(rounds_left)"); rounds_end
+	fi
 	verdict
 }
 # -j: each case's line, stderr and status go to $results/NAME.{out,err,status}

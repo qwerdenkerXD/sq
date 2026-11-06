@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# not a stub: the real setsid, a round sq leaves detached logged first as
+# "DETACHED <pid>" in SQSTUB_LOG (tests/run.sh: rounds_end, run_case), as the
+# session it makes has that id and is no session a case knows.  Nothing else
+# here touches the call; exec keeps the pid, which the real one, not leading
+# a process group here, keeps too
+if [ "${4-}" = sq-memuse ] && [ -n "${SQSTUB_LOG:-}" ]; then printf 'DETACHED\t%s\n' "$$" >> "$SQSTUB_LOG"; fi
+IFS=: read -ra dirs <<< "$PATH"
+for dir in "${dirs[@]}"; do
+	[ -x "$dir/setsid" ] && ! [ "$dir/setsid" -ef "${BASH_SOURCE[0]}" ] && exec "$dir/setsid" "$@"
+done
+echo "tests/bin/setsid: no real setsid on PATH" >&2; exit 127

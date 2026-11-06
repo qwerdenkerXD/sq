@@ -467,6 +467,10 @@ function run_file(path, depth,   line, rc, saved_file, saved_line, dir, d, arg, 
       if (arg !~ /^[0-9]+([.][0-9]+)?$/) refuse(where() ": @hang takes seconds (2, 2.9)")
       fflush(); system("sleep " arg)
     }
+    else if (d == "@await")   {   # blocks until FILE is there, 30 s at most
+      arg = trim(arg); if (arg !~ /^\/[A-Za-z0-9_.\/-]+$/) refuse(where() ": @await takes an absolute path")
+      fflush(); system("n=0; until [ -e " arg " ] || [ $n -ge 300 ]; do sleep 0.1; n=$((n + 1)); done")
+    }
     else refuse(where() ": unknown directive " d)
   }
   if (rc < 0) refuse("cannot read " path)
