@@ -1521,7 +1521,7 @@ jobmem_detach() {
 			fd=${fd##*/}
 			[ "$fd" -gt 2 ] 2>/dev/null && [ "$fd" != 8 ] && eval "exec $fd>&-"
 		done
-		memround_code=$(memworker_code) exec setsid "$BASH" -c 'c=$memround_code; unset memround_code; eval "$c"' sq-memuse "$memdir" "$memtoken"
+		memround_code=$(memworker_code) exec setsid "$BASH" -c 'export -n c; c=$memround_code; unset memround_code; eval "$c"' sq-memuse "$memdir" "$memtoken"
 	)
 }
 # The allocation call, then the snapshot if no round is due, else a round:
@@ -1555,6 +1555,7 @@ jobmem_collect() {   # jobmem_collect [-w]
 	# stopped, so a long round rotates and no job stays behind for ever,
 	# whichever jobs do not answer
 	[ -z "$memdir" ] || ! [ -f "$memdir/$memfile" ] || { read -r _ from < "$memdir/$memfile"; } 2>/dev/null
+	case $from in *[!0-9]*) from= ;; esac   # all digits, or a garbled line 1, which no gawk -v gets to read
 	env LC_ALL=C gawk -F '\t' -v from="${from:-0}" '$2 == "R" && $3 > 0 && $4 == "1" { id[++n] = $1 + 0 }
 		END {
 			asort(id); s = 1

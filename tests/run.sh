@@ -6567,6 +6567,14 @@ c_round_detached() {
 	need "a session of its own, no terminal" eval '[ "$(ps -o sid= -p "$pid" | tr -d " ")" = "$pid" ] && [ "$(ps -o tty= -p "$pid" | tr -d " ")" = "?" ]'
 	need "its working files are in the marker, none in the tmp of sq, which is gone" eval '[ -z "$(ls -A "$RUN/tmp")" ] && [ -s "$cache/sq/memreadings.run/memlists" ] && [ -s "$cache/sq/memreadings.run/since" ]'
 	rounds_end
+	# a name the caller has exported stays exported in the round's bash: the code
+	# must not reach what the round runs by way of it
+	rm -rf "$cache"; snap_put "$cache" 40 "11898 ok $GiB 40"
+	mem_run "$d" "${short[@]}" c=1 SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+	pid=$(round_of)
+	need "c exported by the caller: not in the environment of what the round runs" eval '
+		waits_for 5 eval "child=\$(ps -s $pid -o pid=,comm= | gawk \"\\\$2 == \\\"timeout\\\" { print \\\$1; exit }\") && [ -n \"\$child\" ]" && ! tr "\0" "\n" < "/proc/$child/environ" | grep -aq "^c="'
+	rounds_end
 	# on a terminal: not sq's tty either, and the hangup at its end does not reach it
 	rm -rf "$cache"; snap_put "$cache" 40 "11898 ok $GiB 40"
 	d=$(gate_fx "$T_DIR/gatept")
@@ -6902,6 +6910,10 @@ c_round_rotate() {
 	mem_run "$d" "$fr" XDG_CACHE_HOME="$cache" -- --no-color
 	need "a stop at 11902 is the start of the next round, ahead of the two with the oldest readings" eval 'rc_is 0 && sstat_asked 11902 11903 11904'
 	need "... three late jobs of old readings did not take its place" eval '[ "$(cut -f3 <<< "$(memuse_of "$cache" 11902)")" != "" ] && [ "$(cut -f3 <<< "$(memuse_of "$cache" 11895)")" = "$GiB" ]'
+	# a line 1 that is no snapshot's: its second field reaches nothing
+	rm -rf "$cache"; mkdir -p "$cache/sq"; printf '%s\t\\q\n' "$(epoch_now)" > "$snap"
+	mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+	need "a backslash in a garbled line 1: rc 0, stderr empty, all asked from the lowest id" eval 'rc_is 0 && err_empty && [ "$(sstat_ids | head -n 1)" = 11895 ] && [ "$(sstat_ids | wc -l)" = 8 ]'
 }
 c_round_none() {
 	T_TITLE="no round: with no usable state directory, a snapshot that is no file, a directory sq cannot write in or no setsid, sstat in the foreground within min(SQ_TIMEOUT, 2) s, each run, no marker; a timeout there ?, a failure !; the wait by SQ_TIMEOUT"
