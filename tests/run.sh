@@ -6521,6 +6521,12 @@ EOF
 	for r in "${runs[@]}"; do sq_finish "$r" 20; done
 	n=$(cat "$T_DIR"/run*/log | grep -c '^DETACHED' )
 	need "four at once: every run rc 0, one round more in all" eval 'waits_for 10 eval "[ -z \"\$(rounds_left)\" ]" && [ -s "$cache/sq/memreadings" ] && [ "$(cat "${runs[@]/%//log}" | grep -c "^DETACHED")" = 1 ] && [ "$(cat "${runs[@]/%//log}" | grep -c "^CALL	sstat")" = 8 ] && [ ! -e "$mark" ]'
+	# what sq removes whole is a marker it made, never the bell's temporary name,
+	# which it works out whether or not it made anything there
+	rm -rf "$cache"; mkdir -p "$cache/sq"
+	sq_env jobmem SQSTUB_UID=1041 "${short[@]}" SQ_WIDTH=110 XDG_CACHE_HOME="$cache" -- --no-color
+	"$bound" 25 bash -c "mkdir -p \"$cache/sq/alerted.\$\$/mine\" && echo precious > \"$cache/sq/alerted.\$\$/mine/f\"; exec $(sq_q)" > "$OUT" 2> "$ERR" < /dev/null; RC=$?
+	need "a directory at the name of the bell's temporary, alerted.<pid>: it outlives sq, what it holds too" eval 'rc_is 0 && [ "$(cat "$cache"/sq/alerted.*/mine/f 2>/dev/null)" = precious ]'
 }
 # a command line of sq under sq_env, as a shell would run it
 sq_q() { printf '%q ' env -i "${ENVLIST[@]}" "$sq" "${SQ_ARGV[@]}"; }

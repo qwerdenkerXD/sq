@@ -264,7 +264,7 @@ cleanup() {
 	[ -z "$job_reader_pid" ] || kill -KILL "$job_reader_pid" 2>/dev/null
 	for pid in $collect_pid $log_pids $job_sentinel_pid; do kill "$pid" 2>/dev/null; done
 	for pid in $collect_pid $log_pids $job_sentinel_pid; do wait "$pid" 2>/dev/null; done
-	[ -z "$tmp" ] || rm -rf "$tmp"; rm -rf ${statetmp:+"$statetmp"} ${memtmp:+"$memtmp"}
+	[ -z "$tmp" ] || rm -rf "$tmp"; rm -f ${statetmp:+"$statetmp"}; rm -rf ${memtmp:+"$memtmp"}
 }
 trap cleanup EXIT
 
