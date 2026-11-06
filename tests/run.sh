@@ -13972,7 +13972,7 @@ c_help_goldens() {
 # pins.sh, 99 phrases; and SQ_TIMEOUT's own rule, as the code reads it): each
 # on its screen at 80 columns, wrapped or not
 c_help_pins() {   # A10
-	T_TITLE="101 phrases, each on the screen of the help it belongs to"
+	T_TITLE="114 phrases, each on the screen of the help it belongs to"
 	local screen phrase n=0 f
 	while IFS=$'\t' read -r screen phrase; do
 		f=$T_DIR/screen-${screen// /_}
@@ -14019,6 +14019,19 @@ help env	SQ_BELL_USER
 help bell	SQ_BELL_USER
 help efficiency	green from 70 % of what it can reach (100 %, or that cap), yellow from 30 % of it, red below
 help efficiency	sq reads sstat only for your own jobs
+help efficiency	or with its age where it is older
+help memory	means an older reading: over 30 s
+help memory	that sstat failed since that reading
+help memory	none yet, none for 5 minutes, or a job
+help memory	in the background: sq waits for it up to 2 s (SQ_TIMEOUT
+help memory	reads ? for its life
+help memory	reads ? on every look
+help memory	may show its previous run's reading
+help memory	two sq side by side may show ~ now and then
+help memory	and it gets 60 s
+help memory	which marks it as running
+help memory	With no setsid sq asks in the foreground, within those 2 s, and writes the same file
+help slurm	leaves it 60 s in the background
 help efficiency	(sq job 12345_7 then looks at one), and why the other tasks did not complete
 help why	A batch job whose state is FAILED (one of its steps may have run out of memory; not a TIMEOUT, OUT_OF_MEMORY or CANCELLED job)
 help why	that are not blank
@@ -14082,7 +14095,7 @@ help nodes	▒ dim in its bar's colour
 help slurm	0, and anything else (' 3', +3), means 5
 help env	SQ_TIMEOUT only digits with one dot at most, so ' 3' and '+3' mean 5
 PINS
-	need "101 phrases checked ($n)" [ "$n" = 101 ]
+	need "114 phrases checked ($n)" [ "$n" = 114 ]
 	stubs_answer
 }
 

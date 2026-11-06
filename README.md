@@ -56,7 +56,8 @@ watch -tc -n 1 'sq -C'
   finished jobs and `sq job`'s efficiency; `sstat` for your own jobs' memory; `scontrol` for the
   memory each node keeps for its OS (`sq help slurm` says which call needs what)
 - **gawk** (GNU awk; plain awk and mawk won't do)
-- coreutils (`timeout`, `stty`) and `tput`
+- coreutils (`timeout`, `stty`) and `tput`; util-linux `setsid`, for `sstat` in the background
+  (without it sq asks in the foreground, as it does with no state directory)
 - GNU `tail` 8.28 or newer, only for [`sq log`](#sq-log) to follow a file (`--no-follow` does
   without)
 - A UTF-8 terminal

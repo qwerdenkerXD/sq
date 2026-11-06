@@ -213,9 +213,15 @@ Premises never seen on the cluster are taken from the Slurm 23.11.4 source (tag
   with `SQUEUE_FORMAT2='JobID:<N>,StateCompact:<N>,tres-alloc:<N>,NumNodes:<N>'`),
   its mirror call (2026-10-20: `squeue -h <the queue call's arguments>` with
   `SQUEUE_FORMAT2='JobID:<N>,tres-alloc:<N>'`) and `sstat -n -p -a --noconvert -j
-  <ids> -o JobID,TRESUsageInTot` are not in `faithfulness.sh` yet. The shapes the
+  <id> -o JobID,TRESUsageInTot` are not in `faithfulness.sh` yet. The shapes the
   stub renders rest on the live sstat probes of job 11893 (one `|`-ended row per
-  step, `mem=` in bytes, errors on stderr with rc 0, `No steps running for job N`)
+  step, `mem=` in bytes, errors on stderr with rc 0, `No steps running for job N`;
+  2026-11-06, job 13276, MessageTimeout 10 s, twice alike at 10.03 s, rc 0:
+  `sstat: error: slurm_receive_msgs: [[fb2-bioinf]:6818] failed: Socket timed out
+  on send/recv operation`, `sstat: error: slurm_job_step_stat: unknown return given
+  from fb2-bioinf: 9001 rc = Communication connection failure`, `sstat: error:
+  problem getting step_layout for StepId=13276.batch: Communication connection
+  failure`: the job's line does not say timed out, the line two before it does)
   and on the 23.11.4 source (tres-alloc's `mem=` in MB with an exact M/G/T/P
   suffix, the allocated TRES if set, else the requested, else `N/A`; `-O JobID` is
   the unique id, `%A`; a step id is printed with the step's own unique job id).

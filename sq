@@ -4696,13 +4696,27 @@ help_screen_memory() { cat <<'HELP_SCREEN_EOF'
 > (41/64G, 7.7/15.2G): [[32|green]] below 70 %, [[33|yellow]] from 70 %, [[31|red]] from 90 %, [[1;31|bold
 > red]] from 100 %.  On a screen too narrow for that, whole numbers, 7/15G,
 > but an allocation below 10 keeps its decimal, 1/1.2G; still too narrow,
-> with colour, the allocation alone, 15G, in the same colours.  ? means no
-> reading: none yet, or a job sq does not measure (one on several nodes, or
-> without a memory allocation); ! that the reading failed.
+> with colour, the allocation alone, 15G, in the same colours.  ~ before the
+> use, ~41/64G, means an older reading: over 30 s, as sstat has not answered
+> since; ! before it, !41/64G, that sstat failed since that reading.  ? in
+> its place, ?/64G, means no reading: none yet, none for 5 minutes, or a job
+> sq does not measure (one on several nodes, or without a memory allocation);
+> ! in its place, !/64G, that the reading failed.  A job sstat cannot answer
+> for within Slurm's MessageTimeout reads ? for its life, as no reading
+> exists; a job that needs over 2 s reads ? on every look if you look less
+> often than every 5 minutes; a job requeued in the last 5 minutes may show
+> its previous run's reading, ~.
 
-> The reading comes from sstat, which sq asks only about your own jobs, at
-> most every 30 s: it is kept in ~/.cache/sq/memuse (the directory: sq help
-> bell), which every sq of yours shares, sq job too.  With
+> The reading comes from sstat, which sq asks only about your own jobs, 30 s
+> after its last answer at the soonest, in the background: sq waits for it up
+> to 2 s (SQ_TIMEOUT, if less), so a slow one shows on the next refresh, and
+> it gets 60 s for all your jobs, one sstat a job, starting where the last
+> ones stopped.  One such round runs at a time, whichever sq of yours started
+> it, and it writes ~/.cache/sq/memreadings (the directory: sq help bell),
+> which every sq of yours shares, sq job too, and removes memreadings.run,
+> which marks it as running; two sq side by side may show ~ now and then.
+> With no setsid sq asks in the foreground, within those 2 s, and writes the
+> same file; with no such directory too, and shows that answer alone.  With
 > JobAcctGatherType=jobacct_gather/linux the figure leaves out page cache,
 > tmpfs and /dev/shm, which the job's out-of-memory limit counts, so a job
 > can be killed while it reads well below its allocation; with
@@ -4941,7 +4955,7 @@ help_screen_bell() { cat <<'HELP_SCREEN_EOF'
 > ~/.cache/sq/alerted, added to and aged out after 24 h, never pruned just
 > because one run looked at fewer jobs, and replaced atomically so two
 > running copies cannot tear it.  The directory is $XDG_CACHE_HOME/sq when
-> that is an absolute path, else ~/.cache/sq (memuse lives there too: sq
+> that is an absolute path, else ~/.cache/sq (memreadings lives there too: sq
 > help memory); with no absolute HOME either, or a directory sq cannot write
 > in, sq keeps no state and the bell stays off.
 HELP_SCREEN_EOF
@@ -5085,16 +5099,16 @@ help_screen_slurm() { cat <<'HELP_SCREEN_EOF'
 > The dashboard asks sinfo for the nodes, squeue for the queue, sacct for the
 > finished jobs (sq help finished), one more squeue call for MEM's totals
 > while MEM is shown (sq help memory), sstat for your own running jobs'
-> memory at most every 30 s, and scontrol --json show node for the memory
-> each node reserves for its OS (scontrol -o show node on a Slurm without
-> JSON, asked about the nodes sinfo lists).  sq job asks squeue, sacct,
-> sinfo, sstat and scontrol about the one job, its nodes and, for a pending
-> job, the queue ahead of it and its dependencies; sq log asks Slurm every 5
-> s.
+> memory, 30 s after its last answer at the soonest, in the background, and
+> scontrol --json show node for the memory each node reserves for its OS
+> (scontrol -o show node on a Slurm without JSON, asked about the nodes sinfo
+> lists).  sq job asks squeue, sacct, sinfo, sstat and scontrol about the one
+> job, its nodes and, for a pending job, the queue ahead of it and its
+> dependencies; sq log asks Slurm every 5 s.
 
 > An unreachable controller makes sinfo and squeue hang rather than fail, so
-> every call is bounded by SQ_TIMEOUT (sstat by at most 2 s).  The calls that
-> need the job list (the memory ones, the squeue -t all fallback) are skipped
+> every call is bounded by SQ_TIMEOUT (sq waits for sstat at most 2 s, and
+> leaves it 60 s in the background).  The calls that need the job list (the memory ones, the squeue -t all fallback) are skipped
 > when it does not come, so an outage of the controller delays a refresh by
 > about twice that, three times when accounting (sacct) does not answer
 > either.  The screen then shows a clear banner instead of an empty table
@@ -5247,10 +5261,10 @@ help_screen_efficiency() { cat <<'HELP_SCREEN_EOF'
 > paths.  When one of squeue and sacct does not answer, the report shows what
 > the other knows and a dim line says which.
 
-> While your own job runs: the memory it uses now, as the dashboard's MEM
-> reads it, from the same reading (? none yet, ! it failed); the CPU
-> efficiency comes when it ends.  Another user's running job and a pending
-> job have no efficiency section: sq reads sstat only for your own jobs.
+> While your own job runs: the memory it uses, as the dashboard's MEM reads
+> it, from the same reading, marked "now", or with its age where it is older
+> (? none, ! it failed: sq help memory); the CPU efficiency comes when it
+> ends.  Another user's running job and a pending job have no efficiency section: sq reads sstat only for your own jobs.
 
 = An array:
 > sq job 12345 gets one summary: its tasks counted by state, and over the
@@ -5397,7 +5411,7 @@ help_hint() {
 	else case $low in
 		compact|full|reserve|sq_compact|sq_width|sq_height|watch) hint=modes ;;
 		format|-o|o|sq_fmt|column|width|letters) hint=columns ;;
-		mem|sstat|memuse) hint=memory ;;
+		mem|sstat|memuse|memreadings) hint=memory ;;
 		expand|-x|x|fold|sq_fold|array) hint=arrays ;;
 		bar|bars|node|sinfo|scontrol|memspeclimit|legend) hint=nodes ;;
 		recent|no-recent|sacct|sq_since|sq_recent|sq_recent_max|history) hint=finished ;;
