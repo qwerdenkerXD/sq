@@ -7422,6 +7422,11 @@ c_round_none() {
 	snap_put "$cache" 40 "11898 ok $GiB 70"
 	mem_run jobmem SQ_WIDTH=110 XDG_CACHE_HOME="$cache" BASH_ENV="$T_DIR/nosetsid.bash" -- --no-color
 	need "no setsid: no round, the reading, the snapshot written" eval 'rc_is 0 && err_empty && [ -z "$(round_of)" ] && [ "$(mem_of 11898)" = 31/32G ] && [ "$(cut -f3 <<< "$(reading_of "$cache" 11898)")" = 33260224512 ] && [ "$(ls -A "$cache/sq")" = memreadings ]'
+	# ... sstat late there: the snapshot keeps its line as it was (late), not failed
+	snap_put "$cache" 40 "11898 ok $GiB 70"; local late; late=$(reading_of "$cache" 11898)
+	mem_run "$(slow_fx 20)" SQ_TIMEOUT=1 SQ_WIDTH=110 XDG_CACHE_HOME="$cache" BASH_ENV="$T_DIR/nosetsid.bash" -- --no-color
+	need "no setsid, sstat late: ~1/32G, its line kept as it was, not failed (got '$(reading_of "$cache" 11898)')" eval '
+		rc_is 0 && [ -z "$(round_of)" ] && [ "$(mem_of 11898)" = "~1/32G" ] && [ "$(reading_of "$cache" 11898)" = "$late" ]'
 	# the wait by SQ_TIMEOUT
 	d=$(slow_fx 20)
 	for f in 0:2.000000 7:2.000000 1.5:1.500000 2:2.000000; do
@@ -13136,6 +13141,8 @@ c_whole_pins() {   # WHOLE AC 8: the pinned cases, each its rule
 	# R-L5: MEM never cut
 	sq_run memalloc-tresfail SQSTUB_UID=1041 SQ_WIDTH=53 SQ_HEIGHT=16 -- --compact --no-color
 	need "memalloc-tresfail 53x16 as fsill: 16 lines, MEM whole, witnessed by flye's 83/100G" eval 'rc_is 0 && [ "$(plain | wc -l)" = 16 ] && words_has " 83/100G " && ! matches "[0-9.]+…G|[0-9]/…"'
+	sq_run memalloc-tresfail SQSTUB_UID=1041 COLUMNS=53 LINES=16 -SQ_WIDTH -SQ_HEIGHT -- --no-color
+	need "... on a 53x16 screen (the whole form): 16 lines, others' cells ? alone, not their %m" eval 'rc_is 0 && [ "$(plain | wc -l)" = 16 ] && [ "$(mem_of 11880) $(mem_of 11890)" = "? ?" ]'
 	# v1's pins
 	for wd in 60 80; do
 		sq_run oddfin SQ_WIDTH=$wd SQ_HEIGHT=30 -- --compact --no-color
