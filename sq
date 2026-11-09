@@ -4478,7 +4478,7 @@ help_table() { cat <<'HELP_TABLE_EOF'
 @topics
 dash	modes	FULL and COMPACT: how sq chooses, what fits a small screen
 dash	columns	-o's letters and their headers, what gives first when narrow
-dash	memory	MEM: each job's total memory, your own jobs' use, ~, ? and !
+dash	memory	MEM: each job's total memory, your own jobs' use, the marks ~ and ?
 dash	arrays	How array tasks fold, and what -x and -r change
 dash	nodes	The CPU and memory bars: [[32|█]] [[2;32|▒]] [[35|▓]] [[2|░]] [[2|·]], their colours and lines
 dash	finished	The recently-finished block: sacct, SQ_SINCE, the fallback
@@ -4693,27 +4693,30 @@ help_screen_memory() { cat <<'HELP_SCREEN_EOF'
 > always what it will get: an --exclusive job is given the whole node, and a
 > --mem=0 job the memory of the node it lands on.
 
-> A red ! before the value means sq could not get the totals, and the value
-> is squeue's %m; a job Slurm reports no total for shows %m too.  The totals
+> MEM's marks are dim: ~ before your own job's use, ~41/64G, means an older
+> reading, ? in its place, ?/64G, no reading of it, ? in place of the total,
+> 17/?G, a reading with no total, and ? alone, on any row, that sq has no
+> total for the job.  When squeue fails to give the totals, FULL says so in a
+> dim line under the queue table.  The totals
 > cost one more squeue call per refresh, made only while MEM is shown and no
 > cluster is selected: under -M, --federation, --sibling, SLURM_CLUSTERS or
-> SQUEUE_FEDERATION, SQUEUE_SIB, SQUEUE_SIBLING (set at all, even empty), MEM
-> is %m, and your own jobs' use is not read either.
-> FederationParameters=fed_display in slurm.conf selects the federation too,
-> but sq does not detect it.  %m means what squeue means by it, per node, or
-> per CPU for a --mem-per-cpu job, but is printed in the same units (7800M
-> reads 7.6G); a 0 (--mem=0) stays 0.
+> SQUEUE_FEDERATION, SQUEUE_SIB, SQUEUE_SIBLING (set at all, even empty), sq
+> has no total for any job, so every MEM cell reads ?, and your own jobs' use
+> is not read either.  FederationParameters=fed_display in slurm.conf selects
+> the federation too, but sq does not detect it.
 
 > Your own running jobs show the memory they use, as in use/allocated
 > (41/64G, 7.7/15.2G): [[32|green]] below 70 %, [[33|yellow]] from 70 %, [[31|red]] from 90 %, [[1;31|bold
 > red]] from 100 %.  On a screen too narrow for that, whole numbers, 7/15G,
 > but an allocation below 10 keeps its decimal, 1/1.2G; still too narrow,
-> with colour, the allocation alone, 15G, in the same colours.  ~ before the
-> use, ~41/64G, means an older reading: 60 s or more, as sstat has not
-> answered since; ! before it, !41/64G, that sstat failed since that reading.
-> ? in its place, ?/64G, means no reading: none yet, none for 5 minutes, or a
-> job sq does not measure (one on several nodes, or without a memory
-> allocation); ! in its place, !/64G, that the reading failed.  A job sstat
+> with colour, the allocation alone, 15G, in the same colours.  A reading is
+> older from 60 s on, as sstat has not answered since; there is none before
+> sstat's first answer, after 5 minutes without one, or for a job sq does not
+> measure (one on several nodes, or without a memory allocation).  A failed
+> sstat marks nothing: the last reading ages as any other, and sq job says
+> that sstat failed.  squeue failing to list your jobs marks nothing either,
+> and sq job says so; with the totals failing too, your running jobs show
+> their reading against ?, 17/?G, or ? alone without one.  A job sstat
 > cannot answer for within Slurm's MessageTimeout reads ? for its life, as no
 > reading exists.  A round's readings land together, when it ends, so on a
 > first run a fast job beside a slow one reads ? until then; a job that needs
@@ -4785,8 +4788,7 @@ help_screen_nodes() { cat <<'HELP_SCREEN_EOF'
 - [[2|░]]	free
 - [[2|·]]	use not known (sinfo says N/A)
 - -	a figure sinfo gave no usable value for; in the in-use memory view, a node Slurm no longer refreshes
-- !	in the summary line: a total that counts RealMemory for some node
-- ?	in the summary line: a sum sq does not know
+- [[2|?]]	in the summary line, dim: a sum sq does not know (below)
 
 = Colours:
 > Bars are green, yellow past 85 %; ▓ is magenta, ▒ dim in its bar's colour,
@@ -4834,9 +4836,11 @@ help_screen_nodes() { cat <<'HELP_SCREEN_EOF'
 > that has not reported since slurmctld started.
 
 > The summary line, on the smallest screens: the nodes' states, the
-> allocated cores and the allocated memory added up, 335/1052G mem, with !
-> before a total that counts RealMemory for any node (335/!1085G mem) and ?
-> for an unknown sum.  When it must drop parts to fit, it drops whole ones,
+> allocated cores and the allocated memory added up, 335/1052G mem, with a
+> dim ? for a sum sq does not know: one with a figure sinfo gave no usable
+> value for, or the total while some node's MemSpecLimit is not known
+> (scontrol failed, or gave none usable for it: 335/?G mem).  When it must
+> drop parts to fit, it drops whole ones,
 > and the fault states (down*, drained, …) are kept longest.  In COMPACT the
 > reason lines are dropped when the screen runs short.
 
@@ -5134,7 +5138,7 @@ help_screen_slurm() { cat <<'HELP_SCREEN_EOF'
 > (CPUEfctv).
 
 > -M, --federation, --sibling and SLURM_CLUSTERS select other clusters for
-> the dashboard (MEM is then %m: sq help memory); sq job and sq log refuse
+> the dashboard (MEM then reads ?: sq help memory); sq job and sq log refuse
 > them, as they read this cluster and this machine.
 HELP_SCREEN_EOF
 }
@@ -5275,8 +5279,10 @@ help_screen_efficiency() { cat <<'HELP_SCREEN_EOF'
 > the other knows and a dim line says which.
 
 > While your own job runs: the memory it uses, as the dashboard's MEM reads
-> it, from the same reading, marked "now", or with its age from 30 s on
-> (? none, ! it failed: sq help memory); the CPU efficiency comes when it
+> it, from the same reading, marked "now", or with its age from 30 s on (and,
+> once sstat failed since, a line saying so); ? where there is none, with a
+> line saying why for a job sq measures (sq help memory); the CPU efficiency
+> comes when it
 > ends.  Another user's running job and a pending job have no efficiency section: sq reads sstat only for your own jobs.
 
 = An array:

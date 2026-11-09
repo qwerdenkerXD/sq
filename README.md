@@ -86,7 +86,7 @@ The help is the manual: `sq -h` lists every option of the dashboard (`sq job -h`
 |---|---|
 | `modes` | FULL and COMPACT: how sq chooses, what fits a small screen |
 | `columns` | -o's letters and their headers, what gives first when narrow |
-| `memory` | MEM: each job's total memory, your own jobs' use, ~, ? and ! |
+| `memory` | MEM: each job's total memory, your own jobs' use, the marks ~ and ? |
 | `arrays` | How array tasks fold, and what -x and -r change |
 | `nodes` | The CPU and memory bars: █ ▒ ▓ ░ ·, their colours and lines |
 | `finished` | The recently-finished block: sacct, SQ_SINCE, the fallback |

@@ -4454,8 +4454,8 @@ c_display_docs() {
 		says "▓ CPU in use beyond the allocation"'
 	need "sq help nodes: an unusable figure reads - or · with a dim line naming it, FreeMem and CPUsLoad N/A without it" eval '
 		says "read - or ·, with a dim line naming them" && says "except FreeMem and CPUsLoad N/A, which read unknown without the line"'
-	need "sq help nodes: the summary line marks a RealMemory total with !, an unknown sum with ?, keeps the fault states longest" eval '
-		says "with ! before a total that counts RealMemory for any node (335/!1085G mem) and ? for an unknown sum" &&
+	need "sq help nodes: the summary line has a dim ? for a sum it does not know, the total while some MemSpecLimit is not known too, keeps the fault states longest" eval '
+		says "with a dim ? for a sum sq does not know: one with a figure sinfo gave no usable value for, or the total while some node'"'"'s MemSpecLimit is not known (scontrol failed, or gave none usable for it: 335/?G mem)" &&
 		says "the fault states (down*, drained, …) are kept longest"'
 	stubs_answer
 }
@@ -14500,7 +14500,7 @@ c_help_goldens() {
 # pins.sh, 99 phrases; and SQ_TIMEOUT's own rule, as the code reads it): each
 # on its screen at 80 columns, wrapped or not
 c_help_pins() {   # A10
-	T_TITLE="114 phrases, each on the screen of the help it belongs to"
+	T_TITLE="121 phrases, each on the screen of the help it belongs to; none of the marks BANG retired"
 	local screen phrase n=0 f
 	while IFS=$'\t' read -r screen phrase; do
 		f=$T_DIR/screen-${screen// /_}
@@ -14548,9 +14548,16 @@ help bell	SQ_BELL_USER
 help efficiency	green from 70 % of what it can reach (100 %, or that cap), yellow from 30 % of it, red below
 help efficiency	sq reads sstat only for your own jobs
 help efficiency	or with its age from 30 s on
-help memory	means an older reading: 60 s or more
-help memory	that sstat failed since that reading
-help memory	none yet, none for 5 minutes, or a job
+help memory	A reading is older from 60 s on, as sstat has not answered since
+help memory	A failed sstat marks nothing: the last reading ages as any other, and sq job says that sstat failed.
+help memory	there is none before sstat's first answer, after 5 minutes without one, or for a job sq does not measure
+help memory	with the totals failing too, your running jobs show their reading against ?, 17/?G, or ? alone without one
+help memory	MEM's marks are dim: ~ before your own job's use, ~41/64G, means an older reading, ? in its place, ?/64G, no reading of it, ? in place of the total, 17/?G, a reading with no total, and ? alone, on any row, that sq has no total for the job.
+help memory	When squeue fails to give the totals, FULL says so in a dim line under the queue table.
+help memory	(set at all, even empty), sq has no total for any job, so every MEM cell reads ?, and your own jobs' use is not read either.
+help slurm	select other clusters for the dashboard (MEM then reads ?: sq help memory)
+help efficiency	once sstat failed since, a line saying so); ? where there is none, with a line saying why for a job sq measures
+help nodes	? in the summary line, dim: a sum sq does not know (below)
 help memory	in the background: sq waits for it up to 2 s (SQ_TIMEOUT
 help memory	reads ? for its life
 help memory	reads ? on every look
@@ -14623,7 +14630,19 @@ help nodes	▒ dim in its bar's colour
 help slurm	0, and anything else (' 3', +3), means 5
 help env	SQ_TIMEOUT only digits with one dot at most, so ' 3' and '+3' mean 5
 PINS
-	need "114 phrases checked ($n)" [ "$n" = 114 ]
+	need "121 phrases checked ($n)" [ "$n" = 121 ]
+	# BANG AC11: no sentence of bs's !, v2's >= or v3's <= left, no %m for a job without a total
+	for screen in "help memory" "help nodes" "help efficiency" "help slurm" help; do
+		f=$T_DIR/screen-${screen// /_}
+		[ -f "$f" ] || { help_run -- $screen --no-color; joined > "$f"; }
+		for phrase in "A red !" "!41/64G" "!/64G" "! it failed" "(335/!" "! in the summary line" "shows %m" "is squeue's %m" "headed %m" "MEM is %m" "MEM is then %m" "~, ? and !"; do
+			! grep -qF -- "$phrase" "$f" || T_FAIL+=("sq $screen: still has '$phrase'")
+		done
+	done
+	for screen in "help memory" "help nodes"; do   # elsewhere ≥ is an array's floor (sq help efficiency)
+		f=$T_DIR/screen-${screen// /_}
+		! grep -qE -- "≥|≤" "$f" || T_FAIL+=("sq $screen: still has a ≥ or ≤")
+	done
 	stubs_answer
 }
 

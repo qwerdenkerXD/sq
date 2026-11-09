@@ -3,7 +3,7 @@
 [1;36mThe dashboard:[0m
   [1mmodes[0m     FULL and COMPACT: how sq chooses, what fits a small screen
   [1mcolumns[0m   -o's letters and their headers, what gives first when narrow
-  [1mmemory[0m    MEM: each job's total memory, your own jobs' use, ~, ? and !
+  [1mmemory[0m    MEM: each job's total memory, your own jobs' use, the marks ~ and ?
   [1marrays[0m    How array tasks fold, and what -x and -r change
   [1mnodes[0m     The CPU and memory bars: [32m█[0m [2;32m▒[0m [35m▓[0m [2m░[0m [2m·[0m, their colours and lines
   [1mfinished[0m  The recently-finished block: sacct, SQ_SINCE, the fallback
