@@ -6621,6 +6621,65 @@ c_bang_oom_same() {   # BANG AC12
 	done
 }
 
+# R7: the line, its place: once, directly under the queue table (its last row
+# before it), the blank that opens the finished block after it, dim in colour
+totline_placed() {
+	[ "$(totline_n)" = 1 ] && plain | T=$bang_totline_text LC_ALL=$utf8 gawk '{ L[NR] = $0 } index($0, ENVIRON["T"]) { at = NR }
+		END { exit !(at > 1 && L[at - 1] ~ / (RUNNING|PENDING) / && L[at + 1] == "" && L[at + 2] ~ /^ *recently finished/) }' &&
+	{ [ "$(escapes)" = 0 ] || LC_ALL=C grep -qF "$ESC[2m$bang_totline_text$ESC[0m" "$OUT"; }
+}
+c_bang_totline() {   # BANG AC13
+	T_TITLE="R7: in FULL only, once, dim, directly under the queue table, while a shown MEM cell reads ? because the totals call failed: others' ?, G3's forms, an own-only queue, B3; never in COMPACT, with the totals answering, for B3 or B4 alone, under a cluster selection, with -o without m"
+	local cache=$T_DIR/cache tf bf oo ootf oobf oob3 b3 b4 f c h w args bad=
+	tf=$(bang_fx jobmem squeue-tres "$bang_failq")
+	bf=$(bang_fx jobmem squeue-tres "$bang_failq" squeue-alloc "$bang_failq")
+	oo=$(own_only_fx)
+	ootf=$(bang_fx jobmem squeue-tres "$bang_failq"); cp "$oo/squeue" "$ootf/squeue"
+	oobf=$(bang_fx jobmem squeue-tres "$bang_failq" squeue-alloc "$bang_failq"); cp "$oo/squeue" "$oobf/squeue"
+	oob3=$(bang_fx jobmem squeue-tres "$bang_failq" squeue-alloc "$(bang_nomem_alloc)"); cp "$oo/squeue" "$oob3/squeue"
+	b3=$(bang_fx jobmem squeue-alloc "$(bang_nomem_alloc)" squeue-tres "$(sed 's/^\(JobID=11903; tres_alloc=cpu=2\),mem=15600M/\1/' "$fixtures/jobmem/squeue-tres")")
+	b4=$(bang_fx jobmem squeue-tres "$(sed 's/^\(JobID=11889; tres_alloc=cpu=16\),mem=32G/\1/' "$fixtures/jobmem/squeue-tres")")
+	for f in "$tf:the totals call failing (others' ?)" "$bf:both failing (G3)" "$oobf:an own-only queue, both failing" \
+	         "$oob3:an own-only queue, the totals failing, 11903 without an allocation (B3)"; do
+		for c in --no-color --color; do
+			bang_held "$cache"; mem_run "${f%%:*}" XDG_CACHE_HOME="$cache" SQ_WIDTH=110 -- --full $c
+			need "${f#*:}, FULL $c: rc 0, the line once, under the queue table, before the finished block's blank" eval 'rc_is 0 && totline_placed'
+		done
+	done
+	need "... a ? on that last screen: 11903 alone" eval '[ "$(mem_of 11903)" = "?" ] && [ "$(rows queue | gawk "{ print \$(NF-1) }" | grep -c "?\$")" = 1 ]'
+	# no line
+	for f in "$fixtures/jobmem:the totals answering" "$ootf:an own-only queue, the totals failing, every allocation come" \
+	         "$b3:B3 alone (11903 without mem= in both calls)" "$b4:B4 alone (11889 without mem= in the totals call)"; do
+		bang_held "$cache"; mem_run "${f%%:*}" XDG_CACHE_HOME="$cache" SQ_WIDTH=110 -- --full --color
+		need "${f#*:}, FULL: rc 0, no line" eval 'rc_is 0 && [ "$(totline_n)" = 0 ]'
+	done
+	need "... B4 on that screen: 11889 ?" eval '[ "$(mem_of 11889)" = "?" ]'
+	for args in "-M bioinf" "--federation"; do
+		bang_held "$cache"; mem_run "$tf" XDG_CACHE_HOME="$cache" SQ_WIDTH=110 -- --full --color $args
+		need "$args (no totals call): rc 0, no line, MEM ?" eval 'rc_is 0 && [ "$(calls mirror)" = 0 ] && [ "$(totline_n)" = 0 ] && [ "$(mem_of 11880)" = "?" ]'
+	done
+	bang_held "$cache"; mem_run "$tf" XDG_CACHE_HOME="$cache" SQ_WIDTH=110 SQUEUE_FEDERATION= -- --full --color
+	need "SQUEUE_FEDERATION empty: rc 0, no line" eval 'rc_is 0 && [ "$(calls mirror)" = 0 ] && [ "$(totline_n)" = 0 ]'
+	bang_held "$cache"; mem_run "$tf" XDG_CACHE_HOME="$cache" SQ_WIDTH=110 -- --full --color -o i,j,u,T,R
+	need "-o without m: rc 0, no line" eval 'rc_is 0 && [ "$(totline_n)" = 0 ]'
+	# COMPACT: never, at any height and width, the totals failing alone and both
+	for f in "$tf" "$bf"; do
+		for h in $(seq 3 50); do
+			bang_held "$cache"; mem_run "$f" XDG_CACHE_HOME="$cache" SQ_WIDTH=80 SQ_HEIGHT=$h -- --compact --color
+			{ rc_is 0 && [ "$(totline_n)" = 0 ]; } || bad="$bad 80x$h"
+		done
+		for w in $(seq 30 6 120); do
+			for h in 3 16 50; do
+				bang_held "$cache"; mem_run "$f" XDG_CACHE_HOME="$cache" SQ_WIDTH=$w SQ_HEIGHT=$h -- --compact --no-color
+				{ rc_is 0 && [ "$(totline_n)" = 0 ]; } || bad="$bad ${w}x$h"
+			done
+		done
+	done
+	need "COMPACT, heights 3-50 at 80 columns, widths 30-120 (by 6) at 3, 16 and 50 lines, both states: rc 0, no line${bad:+ (at$bad)}" test -z "$bad"
+	bang_held "$cache"; mem_run "$tf" XDG_CACHE_HOME="$cache" SQ_WIDTH=80 SQ_HEIGHT=30 -- --compact --color
+	need "... and a ? on such a screen: the others' rows" others_q
+}
+
 # ============================================================================
 # every job's total memory in MEM (MEMALLOC-v3)
 # ============================================================================
@@ -14628,7 +14687,7 @@ cases=(
 	nodes_dup_apart nodes_dup_adjacent nodes_dup_digest nodes_dup_drained node_one_dup nodes_dup_compact nodes_dup_cntrl nodes_dup_unreadable nodes_dup_differ
 	jobmem_screens jobmem_gates jobmem_throttle jobmem_outcomes jobmem_forms jobmem_compact_arrays
 	jobmem_lists round_late round_one round_detached round_bound round_writes round_classes round_age round_rotate round_none round_refresh round_screens memalloc_screens memalloc_call memalloc_fail memalloc_fold memalloc_narrow memalloc_floor_M
-	bang_totals bang_cluster bang_digest bang_alloc_fail bang_unmeasured bang_never_answered bang_oom_same
+	bang_totals bang_cluster bang_digest bang_alloc_fail bang_unmeasured bang_never_answered bang_oom_same bang_totline
 	sub_dispatch sub_stray log_follow log_now log_not_regular log_syntax log_paths log_not_utf8 log_stream
 	job_screens job_contract job_select job_branches job_own job_notes job_pss job_sources
 	why_screens why_clock_step why_calls why_tail why_tail_file why_not_utf8 why_ctl_o job_passes why_tail_hung clock_frozen clock_fail_read clock_inventory clock_at why_forged why_nodes_json why_nodes_figures why_pending why_dep

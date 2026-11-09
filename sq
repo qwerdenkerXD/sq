@@ -6704,10 +6704,12 @@ function memform_cell(g, form,   mark, markcolour, colour, text, at, ahead) {
     cell_text[g, form] = text
     cell_coloured[g, form] = substr(text, 1, at - 1) e(markcolour) mark e("0") substr(text, at + 1)
   } else if (form != "alloc" && (g in grp_held_bytes)) {   # a reading, no total: use/?G (G3)
+    if (totfail) TOTQ[g] = 1
     text = memheld(grp_held_bytes[g], form == "whole"); ahead = grp_held_ahead[g]; at = index(text, "?")
     cell_text[g, form] = ahead text
     cell_coloured[g, form] = (ahead != "" ? e("2") ahead e("0") : "") substr(text, 1, at - 1) e("2") "?" e("0") substr(text, at + 1)
   } else {                                      # no allocation, no total: ? alone (R5, G2)
+    if (totfail) TOTQ[g] = 1
     cell_text[g, form] = mark
     cell_coloured[g, form] = e(markcolour) mark e("0")
   }
@@ -6746,6 +6748,8 @@ function memform(form,   g, r, f) {   # every MEM cell to FORM; MEM measured aga
 # failed call, or no call: a cluster selected) reads a dim "?" alone: %m is
 # per node or per CPU, so it cannot stand for the total, and sq cannot tell
 # when it happens to be one.  So does an own running row with no allocation.
+# TOTQ[g]: g reads "?" because the totals call failed (in FULL, one line under
+# the queue table says so).
 function totadd(g, r,   id) {     # raw row r into its (folded) group g
   if (!mc || (r in row_outcome)) return
   grp_other[g] = 1
@@ -6759,6 +6763,7 @@ function othercells(g,   f, text) {   # its text in each form, once the group is
       other_text[g, f] = "?"; other_coloured[g, f] = e("2") "?" e("0")
     } else other_text[g, f] = memsize(tot_mb[g], f == "whole")
   }
+  if (totfail) TOTQ[g] = 1
   if ((g, "decimal") in other_coloured) mem_coloured[g] = other_coloured[g, "decimal"]
   v[g,mc] = other_text[g, "decimal"]
 }
@@ -8001,6 +8006,12 @@ END{
         if (ELLAT[x] == r && (x in ELLJ))
           out[++o] = sprintf("%s%s%s%s", lm, e("2"), more_jobs_line(ELLJ[x], x, target), e("0"))
     }
+    if (!compact && mc && !QDROPPED[mc])        # R7, FULL only (it fits no height): why a
+      for (r=1; r<=rows; r++)                   # shown MEM cell reads ?, once
+        if (QSHOW[r] && (r in TOTQ)) {
+          out[++o] = sprintf("%s%s%s%s", lm, e("2"), textcut("↳ ? in MEM: squeue did not give the jobs\047 totals", linew), e("0"))
+          break
+        }
   }
 
   if (recent && SHOW["fin"]) {                  # ---- recently finished

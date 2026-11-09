@@ -19,6 +19,7 @@
   [32m11920_[0-3] ×4    [0m blastp    hal      [1;32mRUNNING[0m      20:00   11:40:00   2           [2m?[0m fb2-bioinf
   [32m11926             [0m seqkit    hal      [1;32mRUNNING[0m       1:00      59:00   2           [2m?[0m fb2-bioinf
   [32m11930_[0-2] ×3    [0m fastqc    fsill    [1;32mRUNNING[0m    1:00:00    1:00:00   2      [31m4.8/8G[0m fb2-bioinf
+  [2m↳ ? in MEM: squeue did not give the jobs' totals[0m
 
   [2mrecently finished · last 2h[0m
   [4mJOBID    NAME           STATE            EXIT     ELAPSED    AGO                                       [0m
