@@ -1,3 +1,3 @@
 # one running job beside the finished block of endstates
 @include ../_common/squeue-defaults
-i=310; j=train
+i=310; j=train; A=310; tres_alloc=cpu=1,mem=4G,node=1

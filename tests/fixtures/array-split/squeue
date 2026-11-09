@@ -1,7 +1,7 @@
 # four running tasks of one array, task 2 on another node: only the three
 # that agree on every displayed column may fold
 @include ../_common/squeue-defaults
-i=1300_0; j=sweep
-i=1300_1; j=sweep
-i=1300_2; j=sweep; R=node02
-i=1300_3; j=sweep
+i=1300_0; j=sweep; A=1300000000; tres_alloc=cpu=1,mem=4G,node=1
+i=1300_1; j=sweep; A=1300000001; tres_alloc=cpu=1,mem=4G,node=1
+i=1300_2; j=sweep; R=node02; A=1300000002; tres_alloc=cpu=1,mem=4G,node=1
+i=1300_3; j=sweep; A=1300000003; tres_alloc=cpu=1,mem=4G,node=1

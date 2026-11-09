@@ -2,7 +2,7 @@
 # tasks wait in one bracket with reason JobArrayTaskLimit, which is ordinary
 # waiting (decision 28), beside one job waiting for Priority
 @include ../_common/squeue-defaults
-i=8000_[2-9%2]; j=sweep; t=PD; T=PENDING; M=0:00; R=(JobArrayTaskLimit); S=N/A; r=JobArrayTaskLimit
-i=8100; j=plot; t=PD; T=PENDING; M=0:00; R=(Priority); S=N/A; r=Priority
-i=8000_0; j=sweep; M=1:00:00; S=2026-10-06T08:00:00
-i=8000_1; j=sweep; M=1:00:00; S=2026-10-06T08:00:00
+i=8000_[2-9%2]; j=sweep; t=PD; T=PENDING; M=0:00; R=(JobArrayTaskLimit); S=N/A; r=JobArrayTaskLimit; A=8000; tres_alloc=cpu=1,mem=4G,node=1
+i=8100; j=plot; t=PD; T=PENDING; M=0:00; R=(Priority); S=N/A; r=Priority; A=8100; tres_alloc=cpu=1,mem=4G,node=1
+i=8000_0; j=sweep; M=1:00:00; S=2026-10-06T08:00:00; A=8000000000; tres_alloc=cpu=1,mem=4G,node=1
+i=8000_1; j=sweep; M=1:00:00; S=2026-10-06T08:00:00; A=8000000001; tres_alloc=cpu=1,mem=4G,node=1

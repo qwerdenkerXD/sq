@@ -3522,9 +3522,9 @@ c_shrink_extent() {
 		need "$wd: ×67 and ×30 kept"  eval '[ "$(xmarks recent 600)" = 67 ] && [ "$(xmarks recent 5000)" = 30 ]'
 		need "$wd: STATE keeps its words" eval 'rows recent | grep -qE "^ *600_.* CANCELLED " && rows recent | grep -qE "^ *5000_.* FAILED "'
 	done
-	sq_run shrink-pending SLURM_BITSTR_LEN=0 SQ_WIDTH=65 --
-	need "65: rc 0"                   rc_is 0
-	need "65: cell '600_[1,…] ×67'"   row_cell queue "600_[1,…] ×67"
+	sq_run shrink-pending SLURM_BITSTR_LEN=0 SQ_WIDTH=66 --
+	need "66: rc 0"                   rc_is 0
+	need "66: cell '600_[1,…] ×67'"   row_cell queue "600_[1,…] ×67"
 }
 
 # Narrower than BASE_[…] ×N no cut keeps both, and the cell takes the plain
@@ -5306,7 +5306,7 @@ c_id_pins() {   # DISPLAY-v4 F AC 1-5, the pins
 	         "longplain:54:queue:123456789" "longplain:54:queue:123456790" "memalloc-r:33:recent:11899" "memalloc-r:33:recent:11897" \
 	         "memalloc-r:33:recent:11893" "jobmem-outcomes:54:queue:4005_1" "jobmem-outcomes:54:queue:4005_0" "array-running:52:queue:1234_0:-x" \
 	         "shrink-finished:44:recent:600_… sweep CANCELLED" "shrink-finished:48:recent:600_… ×67 sweep CANCELLED" \
-	         "sf-longname:46:recent:600_… sweep-ir… CANCELLED" "shrink-pending:60:queue:600_[…] ×67 sweep" "shrink-pending:60:queue:(Res…" \
+	         "sf-longname:46:recent:600_… sweep-ir… CANCELLED" "shrink-pending:61:queue:600_[…] ×67 sweep" "shrink-pending:61:queue:(Res…" \
 	         "throttled:60:queue:(JobA…" "sf-alice:44:recent:600_… sweep CANCELLED 0 by…" \
 	         "sf-both:42:recent:sweep… CANCELLED" "sf-both:43:recent:sweep… CANCELLED" "sf-both:44:recent:sweep-… CANCELLED" "sf-both:45:recent:sweep… CANCELLED" \
 	         "sf-both:46:recent:sweep-… CANCELLED" "sf-both:47:recent:sweep-i… CANCELLED" "sf-both:48:recent:600_… sweep-i… CANCELLED" \
@@ -12772,7 +12772,7 @@ c_whole_forms() {   # WHOLE H2: the node lines' first form that fits
 	need "pct W=40: the percentages, 15000% widening the line" line_is "  node01 100% cpu  15000% mem  allocated"
 }
 c_whole_orders() {   # WHOLE H6, H7, E-M3, R-M1: the orders inside a line kind
-	T_TITLE="the finished table drops ELAPSED, AGO, NAME before the state code and the code before EXIT, cuts the canceller before the exits; the finished line gives the name before the marker, the caption before the code, cuts a name to 3 at least, and the id takes its F2 forms; the queue's id keeps ×N and its terms in order (bars-busy W 63/64, 72/73)"
+	T_TITLE="the finished table drops ELAPSED, AGO, NAME before the state code and the code before EXIT, cuts the canceller before the exits; the finished line gives the name before the marker, the caption before the code, cuts a name to 3 at least, and the id takes its F2 forms; the queue's id keeps ×N and its terms in order (bars-busy W 64/65, 72/73)"
 	local wd
 	# H6.3: ELAPSED, AGO, NAME go in that order
 	sq_run oddfin SQ_WIDTH=33 SQ_HEIGHT=30 -- --compact --no-color
@@ -12806,8 +12806,8 @@ c_whole_orders() {   # WHOLE H6, H7, E-M3, R-M1: the orders inside a line kind
 		need "oddfin ${c%%:*}x14: the finished line ${c#*:} (R-M1 c, H0's late-part trade)" words_line "${c#*:}"
 	done
 	# R-M1 (AC 4): the queue's id keeps ×N, its terms come back in order
-	for c in "63:5001_[…] ×7 assemb… alice RUNNING 3h12m 4d20h 16 90G fb2-bi…" "64:5001_[…] ×7 assemb… alice RUNNING 3h12m 4d20h 16 90G fb2-bio…" \
-	         "72:5001_[0-6] ×7 assemble alice RUNNING 3h12m 4d20h 16 90G fb2-bioinf" "73:5001_[0-6] ×7 assemble alice RUNNING 3h12m 4d20h 16 90G fb2-bioinf"; do
+	for c in "64:5001_[…] ×7 assemb… alice RUNNING 3h12m 4d20h 16 630G fb2-bi…" "65:5001_[…] ×7 assemb… alice RUNNING 3h12m 4d20h 16 630G fb2-bio…" \
+	         "72:5001_[0-6] ×7 assemble alice RUNNING 3h12m 4d20h 16 630G fb2-bioinf" "73:5001_[0-6] ×7 assemble alice RUNNING 3h12m 4d20h 16 630G fb2-bioinf"; do
 		sq_run bars-busy SQ_WIDTH=${c%%:*} SQ_HEIGHT=30 -- --compact --no-color
 		need "bars-busy W=${c%%:*}: ${c#*:}" words_line "${c#*:}"
 	done
@@ -12866,7 +12866,7 @@ c_whole_v31() {
 		sq_run throttled SQ_WIDTH=$wd SQ_HEIGHT=40 -- --compact --no-color
 		need "throttled ${wd}x40: LEFT 50:00 in Slurm's form" eval 'rows queue | grep -q " 50:00 " && ! rows queue | grep -q "50m00s"'
 	done
-	for c in "37:8000_… ×8 sweep PENDING 50:00 (Job…" "38:8000_… sweep PENDING 50:00 4G (Job…" "66:8000_[2-9%2] ×8 sweep alice PENDING 0:00 50:00 1 4G (JobArr…"; do
+	for c in "37:8000_… ×8 sweep PENDING 50:00 (Job…" "38:8000_… sweep PENDING 50:00 32G (Job…" "66:8000_[2-9%2] ×8 sweep alice PENDING 0:00 50:00 1 32G (JobArr…"; do
 		sq_run throttled SQ_WIDTH=${c%%:*} SQ_HEIGHT=40 -- --compact --no-color
 		need "throttled ${c%%:*}x40: ${c#*:}" words_line "${c#*:}"
 	done
@@ -12874,23 +12874,23 @@ c_whole_v31() {
 		sq_run jobmem-arrays SQ_WIDTH=$wd SQ_HEIGHT=40 -- --compact --no-color
 		need "jobmem-arrays ${wd}x40: 1h00m 50:00 at both widths" words_has "6000_[0-2] ×3 fold fsill RUNNING 1h00m 50:00 "
 	done
-	for c in "65:7001_[…] ×7 sweep alice PENDING 0s 1h00m 1 4G (Resources)" "66:7001_[0-12:2] ×7 sweep alice PENDING 0s 1h00m 1 4G (Resour…"; do
+	for c in "65:7001_[…] ×7 sweep alice PENDING 0s 1h00m 1 28G (Resources)" "66:7001_[0-12:2] ×7 sweep alice PENDING 0s 1h00m 1 28G (Resour…"; do
 		sq_run pending-strided SQ_WIDTH=${c%%:*} SQ_HEIGHT=40 -- --compact --no-color
 		need "pending-strided ${c%%:*}x40: short at both widths" words_line "${c#*:}"
 	done
 	for wd in 71 72 73 77; do
 		for c in busy24 noacct; do
 			sq_run $c SQ_WIDTH=$wd SQ_HEIGHT=40 -- --compact --no-color
-			need "$c ${wd}x40: 3990_[0-13] ×14 with 5h59m, 0:00 beside 1d00h (L-5)" eval 'words_has "3990_[0-13] ×14 align alice RUNNING 5h59m 6h00m 1 4G node01" && { [ $c = noacct ] || words_has "4201 assemble fsill PENDING 0:00 1d00h 1 4G"; }'
+			need "$c ${wd}x40: 3990_[0-13] ×14 with 5h59m, 0:00 beside 1d00h (L-5)" eval 'words_has "3990_[0-13] ×14 align alice RUNNING 5h59m 6h00m 1 56G node01" && { [ $c = noacct ] || words_has "4201 assemble fsill PENDING 0:00 1d00h 1 4G"; }'
 		done
 	done
 	sq_run busy24 SQ_WIDTH=78 SQ_HEIGHT=40 -- --compact --no-color
-	need "busy24 78x40: Slurm's durations back" words_has "3990_[0-13] ×14 align alice RUNNING 5:59:00 6:00:00 1 4G node01"
+	need "busy24 78x40: Slurm's durations back" words_has "3990_[0-13] ×14 align alice RUNNING 5:59:00 6:00:00 1 56G node01"
 	# L2, L-4: whole list items
 	sq_run lists SQ_WIDTH=96 SQ_HEIGHT=30 -- --compact --no-color
-	need "lists W=96: sweep_[1,4,7,… and n01,n02,n03,n04,n05" eval 'words_has "6101 sweep_[1,4,7,… alice" && words_has "6102 run_1,000,000 alice RUNNING 10:00 50:00 1 4G n01,n02,n03,n04,n05"'
+	need "lists W=96: sweep_[1,4,7,… and n01,n02,n03,n04,n05" eval 'words_has "6101 sweep_[1,4,7,… alice" && words_has "6102 run_1,000,000 alice RUNNING 10:00 50:00 1 20G n01,n02,n03,n04,n05"'
 	sq_run lists SQ_WIDTH=97 SQ_HEIGHT=30 -- --compact --no-color
-	need "lists W=97: NAME gains 10, NODE/REASON gives n05" eval 'words_has "6101 sweep_[1,4,7,10,… alice" && words_has "1 4G n01,n02,n03,n04,…"'
+	need "lists W=97: NAME gains 10, NODE/REASON gives n05" eval 'words_has "6101 sweep_[1,4,7,10,… alice" && words_has "1 20G n01,n02,n03,n04,…"'
 	sq_run shrink-name SQ_WIDTH=80 SQ_HEIGHT=30 -- --compact --no-color
 	need "shrink-name W=80: the whole items stay in both tables" eval 'words_has "1101 sweep_[1,4,7,10,13,16,19,… alice" && words_has "1001 sweep_[1,4,7,10,13,16,19,22,25,28,31,34,37,… COMPLETED"'
 	# L3
@@ -13163,7 +13163,7 @@ c_est_monotone() {   # EST AC 4: an estimate shown at W is shown at W+1
 	done
 }
 c_est_pins() {   # EST AC 8: est, estreal, mixed, estarr, COMPACT H=40; wide-text (the text floors first), arrtask (a task row's estimate), est W=55 (the FLEX limit)
-	T_TITLE="EST's pins (AC 8), COMPACT H=40: est W 41/42 and 52 none beside 291a4a8's columns, W 53-57 only 1205 → 10:33, W=55 LEFT 1h00m and NODE/REASON at 9 beside it (its FLEX limit is the floor only where wider than 8), W=58 the two dates and 1205, W=59 all four; estreal W=54 none, W 55-60 only 8003 → 12:33, W=61 all three; mixed W=50 none, W=63 → 2027-11-30, W=23 ST and none (the estimates go before the code); estarr W 59-61 291a4a8's ids and none, W=62 7201 → 12:33, W=70 7200_[…] ×18 → Oct28 07:33 and 7202 → 2027-11-30; wide-text W=62 5003 → 10:33 and 5008 → 12:33 (the estimates go after the text floors, H4.3); arrtask W=70 the task row 7301_17 → 2027-11-30 and 7302 → 10:33 (a task row holds its estimate like any row)"
+	T_TITLE="EST's pins (AC 8), COMPACT H=40: est W 41/42 and 52 none beside 291a4a8's columns, W 53-57 only 1205 → 10:33, W=55 LEFT 1h00m and NODE/REASON at 9 beside it (its FLEX limit is the floor only where wider than 8), W=58 the two dates and 1205, W=59 all four; estreal W=54 none, W 55-60 only 8003 → 12:33, W=61 all three; mixed W=50 none, W=63 → 2027-11-30, W=23 ST and none (the estimates go before the code); estarr W 59-61 291a4a8's ids and none, W=62 7201 → 12:33, W=70 7200_[…] ×18 → Oct28 07:33 and 7202 → 2027-11-30; wide-text W=62 5003 → 10:33 and 5008 → 12:33 (the estimates go after the text floors, H4.3); arrtask W=71 the task row 7301_17 → 2027-11-30 and 7302 → 10:33 (a task row holds its estimate like any row)"
 	local wd
 	est_run est SQ_WIDTH=41 SQ_HEIGHT=40 -- --compact --no-color
 	need "est W=41: JOBID NAME STATE LEFT MEM NODE/REA, no estimate" eval 'rc_is 0 && qhdr_is "JOBID NAME STATE LEFT MEM NODE/REA" && est_is ""'
@@ -13210,8 +13210,8 @@ c_est_pins() {   # EST AC 8: est, estreal, mixed, estarr, COMPACT H=40; wide-tex
 		[ "$(est_get ids)" = "7100_[…]×4,7200_[…]×18,7201,7202,7203_[…]×4" ] && est_is "7200=Oct28_07:33,7201=12:33,7202=2027-11-30"'
 	est_run wide-text SQ_WIDTH=62 SQ_HEIGHT=40 -- --compact --no-color
 	need "wide-text W=62: 5003 → 10:33 and 5008 → 12:33 (the text columns at their floors first)" eval 'rc_is 0 && est_is "5003=10:33,5008=12:33"'
-	est_run arrtask SQ_WIDTH=70 SQ_HEIGHT=40 -- --compact --no-color
-	need "arrtask W=70: the task row 7301_17 → 2027-11-30, 7302 → 10:33" eval '
+	est_run arrtask SQ_WIDTH=71 SQ_HEIGHT=40 -- --compact --no-color
+	need "arrtask W=71: the task row 7301_17 → 2027-11-30, 7302 → 10:33" eval '
 		rc_is 0 && est_is "7301=2027-11-30,7302=10:33" && words_has " 7301_17 retry alice PENDING 0:00 1h00m 1 4G → 2027-11-30"'
 }
 c_est_columns() {   # EST AC 15: the estimates never cost a column, the long state, ×N or a task
@@ -13290,7 +13290,7 @@ c_est_height() {   # EST, decision 8: H11's hmono on the estimate fixtures
 	done
 }
 c_est_negative() {   # EST AC 8's negative controls: the attackers' worst screens
-	T_TITLE="EST's negative controls (AC 8): the attackers' worst screens show 291a4a8's columns and ×N/tasks, the estimates as pinned: mixed W=52, hplus2 W=49 H 18/19, hplus W=55 H 18/19, hplus-busy W=55 H 28/29, estopt's PART/ACCOUNT W 45/51, estarr W 50/51, arrtask W 46/47 (51/52 the column trade), far40 H=50 W 49/60, est W=50, hplus3 W=55 H 18/19 (the height exception)"
+	T_TITLE="EST's negative controls (AC 8): the attackers' worst screens show 291a4a8's columns and ×N/tasks, the estimates as pinned: mixed W=52, hplus2 W=49 H 18/19, hplus W=55 H 18/19, hplus-busy W=55 H 28/29, estopt's PART/ACCOUNT W 45/51, estarr W 50/51, arrtask W 47/48 (52/53 the column trade), far40 H=50 W 49/60, est W=50, hplus3 W=55 H 18/19 (the height exception)"
 	local c fx wd h o cols est ids
 	# FIXTURE W H "-o LIST"|- | 291a4a8's columns | the estimates | the ids
 	while IFS='|' read -r fx wd h o cols est ids; do
@@ -13311,10 +13311,10 @@ c_est_negative() {   # EST AC 8's negative controls: the attackers' worst screen
 		estopt|51|40|%i %j %u %T %M %P %a %R|JOBID,NAME,USER,STATE,TIME,PART,ACCOUNT,NODE/REASON||
 		estarr|50|40|-|JOBID,NAME,USER,STATE,TIME,LEFT,MEM,NODE/REASON||7100_…,7200_…,7201,7202,7203_…
 		estarr|51|40|-|JOBID,NAME,USER,STATE,TIME,LEFT,MEM,NODE/REASON||7100_…,7200_…,7201,7202,7203_…
-		arrtask|46|40|-|JOBID,NAME,USER,STATE,LEFT,MEM,NODE/REASON||7300_…,7301_17,7302_…,7300_…,7310_…
 		arrtask|47|40|-|JOBID,NAME,USER,STATE,LEFT,MEM,NODE/REASON||7300_…,7301_17,7302_…,7300_…,7310_…
-		arrtask|51|40|-|JOBID,NAME,USER,STATE,LEFT,MEM,NODE/REASON||
-		arrtask|52|40|-|JOBID,NAME,USER,STATE,TIME,LEFT,MEM,NODE/REASON||
+		arrtask|48|40|-|JOBID,NAME,USER,STATE,LEFT,MEM,NODE/REASON||7300_…,7301_17,7302_…,7300_…,7310_…
+		arrtask|52|40|-|JOBID,NAME,USER,STATE,LEFT,MEM,NODE/REASON||
+		arrtask|53|40|-|JOBID,NAME,USER,STATE,TIME,LEFT,MEM,NODE/REASON||
 		far40|49|50|-|JOBID,NAME,USER,STATE,TIME,LEFT,MEM,NODE/REASON||
 		far40|60|50|-|JOBID,NAME,USER,STATE,TIME,LEFT,CPU,MEM,NODE/REASON|4100=2027-11-30|
 		est|50|40|-|JOBID,NAME,USER,STATE,TIME,LEFT,MEM,NODE/REASON||

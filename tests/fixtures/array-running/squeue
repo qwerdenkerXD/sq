@@ -1,8 +1,8 @@
 # four running tasks of one array that agree on every displayed column, and a
 # single job beside them
 @include ../_common/squeue-defaults
-i=1234_0; j=sweep
-i=1234_1; j=sweep
-i=1234_2; j=sweep
-i=1234_3; j=sweep
-i=2000;   j=single
+i=1234_0; j=sweep; A=1234000000; tres_alloc=cpu=1,mem=4G,node=1
+i=1234_1; j=sweep; A=1234000001; tres_alloc=cpu=1,mem=4G,node=1
+i=1234_2; j=sweep; A=1234000002; tres_alloc=cpu=1,mem=4G,node=1
+i=1234_3; j=sweep; A=1234000003; tres_alloc=cpu=1,mem=4G,node=1
+i=2000;   j=single; A=2000; tres_alloc=cpu=1,mem=4G,node=1

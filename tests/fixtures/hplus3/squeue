@@ -2,10 +2,10 @@
 # estimate (7 columns); the two ordinary pending rows (kept only at larger H) have no estimate but wider number
 # cells (CPU 128, MEM 1000G)
 @include ../_common/squeue-defaults
-i=1401; j=align
-i=1402; j=align; u=bob; R=node02
-i=1403; j=plot; C=4; m=16G
-i=1404; j=train; M=2:10:00; L=1:50:00
-i=1410; j=prep; t=PD; T=PENDING; M=0:00; L=1:00:00; R=(ReqNodeNotAvail, UnavailableNodes:node02); S=\{now+3h}; r=ReqNodeNotAvail, UnavailableNodes:node02
-i=1411; j=prep; t=PD; T=PENDING; M=0:00; L=1:00:00; C=128; m=1000G; R=(Priority); S=N/A; r=Priority
-i=1412; j=prep; t=PD; T=PENDING; M=0:00; L=1:00:00; C=128; m=1000G; R=(Priority); S=N/A; r=Priority
+i=1401; j=align; A=1401; tres_alloc=cpu=1,mem=4G,node=1
+i=1402; j=align; u=bob; R=node02; A=1402; tres_alloc=cpu=1,mem=4G,node=1
+i=1403; j=plot; C=4; m=16G; A=1403; tres_alloc=cpu=4,mem=16G,node=1
+i=1404; j=train; M=2:10:00; L=1:50:00; A=1404; tres_alloc=cpu=1,mem=4G,node=1
+i=1410; j=prep; t=PD; T=PENDING; M=0:00; L=1:00:00; R=(ReqNodeNotAvail, UnavailableNodes:node02); S=\{now+3h}; r=ReqNodeNotAvail, UnavailableNodes:node02; A=1410; tres_alloc=cpu=1,mem=4G,node=1
+i=1411; j=prep; t=PD; T=PENDING; M=0:00; L=1:00:00; C=128; m=1000G; R=(Priority); S=N/A; r=Priority; A=1411; tres_alloc=cpu=128,mem=1000G,node=1
+i=1412; j=prep; t=PD; T=PENDING; M=0:00; L=1:00:00; C=128; m=1000G; R=(Priority); S=N/A; r=Priority; A=1412; tres_alloc=cpu=128,mem=1000G,node=1

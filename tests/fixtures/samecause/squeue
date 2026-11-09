@@ -2,8 +2,8 @@
 # the failed parent 3999 (the classic loop of dependents); each keeps its own row
 @include ../_common/squeue-defaults
 @include ../busy24/squeue-pending
-i=4240; j=part0; u=fsill; t=PD; T=PENDING; M=0:00; L=12:00:00; l=12:00:00; R=(DependencyNeverSatisfied); S=N/A; r=DependencyNeverSatisfied; E=afterok:3999(failed)
-i=4241; j=part1; u=fsill; t=PD; T=PENDING; M=0:00; L=12:00:00; l=12:00:00; R=(DependencyNeverSatisfied); S=N/A; r=DependencyNeverSatisfied; E=afterok:3999(failed)
-i=4242; j=part2; u=fsill; t=PD; T=PENDING; M=0:00; L=12:00:00; l=12:00:00; R=(DependencyNeverSatisfied); S=N/A; r=DependencyNeverSatisfied; E=afterok:3999(failed)
-i=4243; j=part3; u=fsill; t=PD; T=PENDING; M=0:00; L=12:00:00; l=12:00:00; R=(DependencyNeverSatisfied); S=N/A; r=DependencyNeverSatisfied; E=afterok:3999(failed)
+i=4240; j=part0; u=fsill; t=PD; T=PENDING; M=0:00; L=12:00:00; l=12:00:00; R=(DependencyNeverSatisfied); S=N/A; r=DependencyNeverSatisfied; E=afterok:3999(failed); A=4240; tres_alloc=cpu=1,mem=4G,node=1
+i=4241; j=part1; u=fsill; t=PD; T=PENDING; M=0:00; L=12:00:00; l=12:00:00; R=(DependencyNeverSatisfied); S=N/A; r=DependencyNeverSatisfied; E=afterok:3999(failed); A=4241; tres_alloc=cpu=1,mem=4G,node=1
+i=4242; j=part2; u=fsill; t=PD; T=PENDING; M=0:00; L=12:00:00; l=12:00:00; R=(DependencyNeverSatisfied); S=N/A; r=DependencyNeverSatisfied; E=afterok:3999(failed); A=4242; tres_alloc=cpu=1,mem=4G,node=1
+i=4243; j=part3; u=fsill; t=PD; T=PENDING; M=0:00; L=12:00:00; l=12:00:00; R=(DependencyNeverSatisfied); S=N/A; r=DependencyNeverSatisfied; E=afterok:3999(failed); A=4243; tres_alloc=cpu=1,mem=4G,node=1
 @include ../busy24/squeue-running

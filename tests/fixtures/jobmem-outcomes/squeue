@@ -8,16 +8,16 @@
 # says fsill.
 @include ../_common/squeue-defaults
 @defaults u=fsill; U=1041; R=fb2-bioinf; m=4G
-i=4001;   A=4001; j=ok;       M=1:00:00
-i=4002;   A=4002; j=steperr;  M=59:00
-i=4003;   A=4003; j=nosteps;  M=58:00
-i=4004;   A=4004; j=nomem;    M=57:00
-i=4005_1; A=4005; j=arr;      M=56:00
-i=4005_0; A=4006; j=arr;      M=55:00
-i=4007;   A=4007; j=twonodes; M=54:00; m=8G
+i=4001;   A=4001; j=ok;       M=1:00:00; tres_alloc=cpu=1,mem=4G,node=1,billing=1
+i=4002;   A=4002; j=steperr;  M=59:00; tres_alloc=cpu=1,mem=4G,node=1,billing=1
+i=4003;   A=4003; j=nosteps;  M=58:00; tres_alloc=cpu=1,mem=4G,node=1,billing=1
+i=4004;   A=4004; j=nomem;    M=57:00; tres_alloc=cpu=1,mem=4G,node=1,billing=1
+i=4005_1; A=4005; j=arr;      M=56:00; tres_alloc=cpu=1,mem=4G,node=1,billing=1
+i=4005_0; A=4006; j=arr;      M=55:00; tres_alloc=cpu=1,mem=4G,node=1,billing=1
+i=4007;   A=4007; j=twonodes; M=54:00; m=8G; tres_alloc=cpu=2,mem=8G,node=2,billing=2
 i=4008;   A=4008; j=gone;     M=53:00
-i=4009;   A=4009; j=theirs;   M=52:00; u=schroder; U=1012
-i=4010;   A=4010; j=waiting;  M=0:00;  t=PD; T=PENDING; R=(Priority); r=Priority
-i=4011;   A=4011; j=vmemonly; M=50:00
-i=4012;   A=4012; j=loginother; M=49:00; u=schroder
-i=4013;   A=4013; j=uidother; M=48:00; U=1012
+i=4009;   A=4009; j=theirs;   M=52:00; u=schroder; U=1012; tres_alloc=cpu=1,mem=4G,node=1
+i=4010;   A=4010; j=waiting;  M=0:00;  t=PD; T=PENDING; R=(Priority); r=Priority; tres_alloc=cpu=1,mem=4G,node=1
+i=4011;   A=4011; j=vmemonly; M=50:00; tres_alloc=cpu=1,mem=4G,node=1,billing=1
+i=4012;   A=4012; j=loginother; M=49:00; u=schroder; tres_alloc=cpu=1,mem=4G,node=1,billing=1
+i=4013;   A=4013; j=uidother; M=48:00; U=1012; tres_alloc=cpu=1,mem=4G,node=1

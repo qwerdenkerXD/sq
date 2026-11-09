@@ -1,4 +1,4 @@
 @include ../_common/squeue-defaults
-i=900; j=run --mem=4G node[01-99] v2.3 1e5
-i=901; j=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999
-i=902; j=x86_64 build
+i=900; j=run --mem=4G node[01-99] v2.3 1e5; A=900; tres_alloc=cpu=1,mem=4G,node=1
+i=901; j=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999; A=901; tres_alloc=cpu=1,mem=4G,node=1
+i=902; j=x86_64 build; A=902; tres_alloc=cpu=1,mem=4G,node=1

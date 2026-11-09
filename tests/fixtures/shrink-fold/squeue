@@ -1,33 +1,33 @@
 # 30 running tasks of one array, every other one (0-58): sq folds them into
 # one row whose bracket is sq's own and too wide for a narrow terminal
 @include ../_common/squeue-defaults
-i=9008_0; j=sweep
-i=9008_2; j=sweep
-i=9008_4; j=sweep
-i=9008_6; j=sweep
-i=9008_8; j=sweep
-i=9008_10; j=sweep
-i=9008_12; j=sweep
-i=9008_14; j=sweep
-i=9008_16; j=sweep
-i=9008_18; j=sweep
-i=9008_20; j=sweep
-i=9008_22; j=sweep
-i=9008_24; j=sweep
-i=9008_26; j=sweep
-i=9008_28; j=sweep
-i=9008_30; j=sweep
-i=9008_32; j=sweep
-i=9008_34; j=sweep
-i=9008_36; j=sweep
-i=9008_38; j=sweep
-i=9008_40; j=sweep
-i=9008_42; j=sweep
-i=9008_44; j=sweep
-i=9008_46; j=sweep
-i=9008_48; j=sweep
-i=9008_50; j=sweep
-i=9008_52; j=sweep
-i=9008_54; j=sweep
-i=9008_56; j=sweep
-i=9008_58; j=sweep
+i=9008_0; j=sweep; A=9008000000; tres_alloc=cpu=1,mem=4G,node=1
+i=9008_2; j=sweep; A=9008000002; tres_alloc=cpu=1,mem=4G,node=1
+i=9008_4; j=sweep; A=9008000004; tres_alloc=cpu=1,mem=4G,node=1
+i=9008_6; j=sweep; A=9008000006; tres_alloc=cpu=1,mem=4G,node=1
+i=9008_8; j=sweep; A=9008000008; tres_alloc=cpu=1,mem=4G,node=1
+i=9008_10; j=sweep; A=9008000010; tres_alloc=cpu=1,mem=4G,node=1
+i=9008_12; j=sweep; A=9008000012; tres_alloc=cpu=1,mem=4G,node=1
+i=9008_14; j=sweep; A=9008000014; tres_alloc=cpu=1,mem=4G,node=1
+i=9008_16; j=sweep; A=9008000016; tres_alloc=cpu=1,mem=4G,node=1
+i=9008_18; j=sweep; A=9008000018; tres_alloc=cpu=1,mem=4G,node=1
+i=9008_20; j=sweep; A=9008000020; tres_alloc=cpu=1,mem=4G,node=1
+i=9008_22; j=sweep; A=9008000022; tres_alloc=cpu=1,mem=4G,node=1
+i=9008_24; j=sweep; A=9008000024; tres_alloc=cpu=1,mem=4G,node=1
+i=9008_26; j=sweep; A=9008000026; tres_alloc=cpu=1,mem=4G,node=1
+i=9008_28; j=sweep; A=9008000028; tres_alloc=cpu=1,mem=4G,node=1
+i=9008_30; j=sweep; A=9008000030; tres_alloc=cpu=1,mem=4G,node=1
+i=9008_32; j=sweep; A=9008000032; tres_alloc=cpu=1,mem=4G,node=1
+i=9008_34; j=sweep; A=9008000034; tres_alloc=cpu=1,mem=4G,node=1
+i=9008_36; j=sweep; A=9008000036; tres_alloc=cpu=1,mem=4G,node=1
+i=9008_38; j=sweep; A=9008000038; tres_alloc=cpu=1,mem=4G,node=1
+i=9008_40; j=sweep; A=9008000040; tres_alloc=cpu=1,mem=4G,node=1
+i=9008_42; j=sweep; A=9008000042; tres_alloc=cpu=1,mem=4G,node=1
+i=9008_44; j=sweep; A=9008000044; tres_alloc=cpu=1,mem=4G,node=1
+i=9008_46; j=sweep; A=9008000046; tres_alloc=cpu=1,mem=4G,node=1
+i=9008_48; j=sweep; A=9008000048; tres_alloc=cpu=1,mem=4G,node=1
+i=9008_50; j=sweep; A=9008000050; tres_alloc=cpu=1,mem=4G,node=1
+i=9008_52; j=sweep; A=9008000052; tres_alloc=cpu=1,mem=4G,node=1
+i=9008_54; j=sweep; A=9008000054; tres_alloc=cpu=1,mem=4G,node=1
+i=9008_56; j=sweep; A=9008000056; tres_alloc=cpu=1,mem=4G,node=1
+i=9008_58; j=sweep; A=9008000058; tres_alloc=cpu=1,mem=4G,node=1

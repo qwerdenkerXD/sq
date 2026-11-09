@@ -1,4 +1,4 @@
 @include ../_common/squeue-defaults
-i=4294967294_3999999; j=a
-i=4201; j=b; t=PD; T=PENDING; M=0:00; R=(Priority); S=N/A; r=Priority
-i=4202; j=c; t=CG; T=COMPLETING
+i=4294967294_3999999; j=a; A=42949672943999999; tres_alloc=cpu=1,mem=4G,node=1
+i=4201; j=b; t=PD; T=PENDING; M=0:00; R=(Priority); S=N/A; r=Priority; A=4201; tres_alloc=cpu=1,mem=4G,node=1
+i=4202; j=c; t=CG; T=COMPLETING; A=4202; tres_alloc=cpu=1,mem=4G,node=1

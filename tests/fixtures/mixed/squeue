@@ -2,9 +2,9 @@
 # compares the compact state codes as strings: CG < PD < R); 1103 has a
 # backfill start estimate over a year ahead, which sq shows as a date
 @include ../_common/squeue-defaults
-i=1101; j=train; t=CG; T=COMPLETING
-i=1102; j=prep;  t=PD; T=PENDING; M=0:00; L=1:00:00; R=(Priority); S=N/A; r=Priority
-i=1103; j=prep;  t=PD; T=PENDING; M=0:00; L=1:00:00; R=(Resources); S=\{now+400d}; r=Resources
-i=1104; j=align
-i=1105; j=align; u=bob; R=node02
-i=1106; j=plot;  C=4; m=16G
+i=1101; j=train; t=CG; T=COMPLETING; A=1101; tres_alloc=cpu=1,mem=4G,node=1
+i=1102; j=prep;  t=PD; T=PENDING; M=0:00; L=1:00:00; R=(Priority); S=N/A; r=Priority; A=1102; tres_alloc=cpu=1,mem=4G,node=1
+i=1103; j=prep;  t=PD; T=PENDING; M=0:00; L=1:00:00; R=(Resources); S=\{now+400d}; r=Resources; A=1103; tres_alloc=cpu=1,mem=4G,node=1
+i=1104; j=align; A=1104; tres_alloc=cpu=1,mem=4G,node=1
+i=1105; j=align; u=bob; R=node02; A=1105; tres_alloc=cpu=1,mem=4G,node=1
+i=1106; j=plot;  C=4; m=16G; A=1106; tres_alloc=cpu=4,mem=16G,node=1

@@ -1,3 +1,3 @@
 @include ../_common/squeue-defaults
-i=7001; j=train; R=gpu-a100-node09; C=4; m=8G
-i=7002; j=eval; t=PD; T=PENDING; M=0:00; R=(Resources); S=\{now+2h}; r=Resources
+i=7001; j=train; R=gpu-a100-node09; C=4; m=8G; A=7001; tres_alloc=cpu=4,mem=8G,node=1
+i=7002; j=eval; t=PD; T=PENDING; M=0:00; R=(Resources); S=\{now+2h}; r=Resources; A=7002; tres_alloc=cpu=1,mem=4G,node=1

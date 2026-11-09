@@ -1,10 +1,10 @@
 @include ../_common/squeue-defaults
-i=7001; j=2026-10-05_maintenance
-i=7002; j=1-02:11:05_rerun
-i=7003; j=v2.3.1-beta-build
-i=7004; j=10.0.0.1-hostcheck
-i=7005; j=chr1:1000-2000-region
-i=7006; j=3.14159265358979
-i=7007; j=run-1-2-3-4-5-6-7
-i=7008; j=sample12345abc
-i=7009; j=x9:30=7-long-name
+i=7001; j=2026-10-05_maintenance; A=7001; tres_alloc=cpu=1,mem=4G,node=1
+i=7002; j=1-02:11:05_rerun; A=7002; tres_alloc=cpu=1,mem=4G,node=1
+i=7003; j=v2.3.1-beta-build; A=7003; tres_alloc=cpu=1,mem=4G,node=1
+i=7004; j=10.0.0.1-hostcheck; A=7004; tres_alloc=cpu=1,mem=4G,node=1
+i=7005; j=chr1:1000-2000-region; A=7005; tres_alloc=cpu=1,mem=4G,node=1
+i=7006; j=3.14159265358979; A=7006; tres_alloc=cpu=1,mem=4G,node=1
+i=7007; j=run-1-2-3-4-5-6-7; A=7007; tres_alloc=cpu=1,mem=4G,node=1
+i=7008; j=sample12345abc; A=7008; tres_alloc=cpu=1,mem=4G,node=1
+i=7009; j=x9:30=7-long-name; A=7009; tres_alloc=cpu=1,mem=4G,node=1

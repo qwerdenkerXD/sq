@@ -1,2 +1,2 @@
 @include ../_common/squeue-defaults
-i=3001; j=still-running
+i=3001; j=still-running; A=3001; tres_alloc=cpu=1,mem=4G,node=1

@@ -3,5 +3,5 @@
 # reasons, node reasons, JobHeldAdmin; every other reason stays visible as stuck)
 @include ../_common/squeue-defaults
 @include ../busy24/squeue-pending
-i=4231; j=bigmem; u=bob; t=PD; T=PENDING; M=0:00; L=8:00:00; l=8:00:00; R=(QOSGrpCpuLimit); S=N/A; r=QOSGrpCpuLimit
+i=4231; j=bigmem; u=bob; t=PD; T=PENDING; M=0:00; L=8:00:00; l=8:00:00; R=(QOSGrpCpuLimit); S=N/A; r=QOSGrpCpuLimit; A=4231; tres_alloc=cpu=1,mem=4G,node=1
 @include ../busy24/squeue-running
