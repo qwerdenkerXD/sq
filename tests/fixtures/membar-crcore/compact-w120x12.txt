@@ -4,7 +4,7 @@
   fb2-bioinf-0 ████████████████ 100%  24/24  cpu   ████████████████  97%   76/78G   mem  allocated
 
   JOBID    NAME       USER    STATE      TIME          LEFT          CPU    MEM    NODE/REASON    
-  5106     hmmscan    erin    RUNNING    1-02:11:05    1-21:48:55     24    70G    fb2-bioinf-0
+  5106     hmmscan    erin    RUNNING    1-02:11:05    1-21:48:55     24      ?    fb2-bioinf-0
   … 4 jobs running
 
   recently finished · last 2h · nothing in this window

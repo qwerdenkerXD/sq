@@ -712,9 +712,9 @@ function cells(a, u, tot, wd, hue, uhue,   na, nu, i, x) {
 # screen: an allocation from 10 up that is not whole is cut to a whole number
 # (one below 10 keeps its decimal), and every use is cut to a whole number,
 # with no guard: 7.66 of 15.23 is 7/15G, 7.7 of 16 is 7/16G, under 1G is 0,
-# and 15/15G at 99 % leaves the rest to the colour.  MARK ("?" no reading,
-# "!" a failed one) stands in for the use.  A reading that is not the last
-# word (mem_shown) keeps its figures, with its own mark before them.
+# and 15/15G at 99 % leaves the rest to the colour.  MARK ("?": no reading)
+# stands in for the use.  An older reading (mem_shown) keeps its figures, with
+# its own mark before them.
 function memnum(x,   s) {
   if (x >= 9.95) return sprintf("%d", int(x + 0.5))
   s = sprintf("%.1f", x); sub(/[.]0$/, "", s); return s
@@ -748,28 +748,28 @@ function memcell(used_bytes, alloc_mb, mark, whole,   unit, mb_per_unit, alloc_s
   return sprintf("%*s", pad, used) "/" alloc_shown unit
 }
 function memcolour(p) { return (p >= 100) ? "1;31" : (p >= 90) ? "31" : (p >= 70) ? "33" : "32" }
-# JOBMEM readings: the lines of memread, "<id> TAB
-# ok|older|faulted|failed|none TAB <bytes> TAB <age>", into job_outcome,
-# job_bytes and job_age, by unique job id
+# JOBMEM readings: the lines of memread, "<id> TAB ok|older|none TAB <bytes>
+# TAB <age> TAB ok|failed", into job_outcome, job_bytes, job_age and
+# job_said (what the last round that could tell said), by unique job id
 function mem_load(file,   ln, mf) {
   while ((getline ln < file) > 0) {
-    split(ln, mf, "\t"); job_outcome[mf[1]] = mf[2]; job_bytes[mf[1]] = mf[3] + 0; job_age[mf[1]] = mf[4] + 0
+    split(ln, mf, "\t"); job_outcome[mf[1]] = mf[2]; job_bytes[mf[1]] = mf[3] + 0; job_age[mf[1]] = mf[4] + 0; job_said[mf[1]] = mf[5]
   }
   close(file)
 }
 # does this outcome have a reading to show, and what stands before it: "~" an
-# older reading, "!" a failed round since it, nothing: the last word
-function mem_shown(o) { return o == "ok" || o == "older" || o == "faulted" }
-function mem_ahead(o) { return (o == "faulted") ? "!" : (o == "older") ? "~" : "" }
-function mem_ahead_hue(mark) { return (mark == "!") ? "31" : "2" }
-# what a running job of the caller reads, by its unique id, its allocation in
-# MB and its node count: "failed" when the allocation call failed, else the
-# outcome of the reading where it is measured (an allocation, one node) and in
-# the snapshot (not started since), else "none"
-function mem_outcome(id, alloc_mb, nodes) {
-  if (memfail) return "failed"
-  return (alloc_mb > 0 && nodes == "1" && (id in job_outcome)) ? job_outcome[id] : "none"
-}
+# older reading, nothing a fresh one.  The mark says how old the reading is,
+# never how the job is: a failed sstat marks no cell (sq job says it)
+function mem_shown(o) { return o == "ok" || o == "older" }
+function mem_ahead(o) { return (o == "older") ? "~" : "" }
+# is a running job of the caller measured, by its unique id, its allocation
+# in MB and its node count: an allocation, one node, and in the snapshot (not
+# started since)
+function mem_measured(id, alloc_mb, nodes) { return alloc_mb > 0 && nodes == "1" && (id in job_outcome) }
+# what it reads: the outcome of its reading where it is measured, else "none"
+function mem_outcome(id, alloc_mb, nodes) { return mem_measured(id, alloc_mb, nodes) ? job_outcome[id] : "none" }
+# did sstat fail for it since its reading, or with none to show
+function mem_failed(id, alloc_mb, nodes) { return mem_measured(id, alloc_mb, nodes) && job_said[id] == "failed" }
 # Why a job is pending, one table for the sections of the dashboard (jclass)
 # and the why section of sq job: the kind of its reason.  wait: time alone
 # frees it (plain waiting, a dependency, a throttled array); own: a hold its
@@ -1397,9 +1397,10 @@ gawk_locale() {   # the locale gawk runs in, into gloc
 # file is memreadings, not the memuse of builds before: they read each other's
 # as garbled, and neither is any use to the other.
 # For gawk: $tmp/memalloc "<id> TAB <state> TAB <MB> TAB <nodes>",
-# $tmp/memread "<id> TAB ok|older|faulted|failed|none TAB <bytes> TAB <age>"
-# (jobmem_judge), memfail=1 when the allocation call failed (every own running
-# row then reads "!").  myuid is the caller's uid, set by whoever calls these.
+# $tmp/memread "<id> TAB ok|older|none TAB <bytes> TAB <age> TAB ok|failed"
+# (jobmem_judge), memfail=1 when the allocation call failed (no round: memread
+# is the snapshot as it stands, and an own row's allocation the mirror call's
+# total).  myuid is the caller's uid, set by whoever calls these.
 memfail=0 myuid= memwake=
 memfile=memreadings        # the snapshot; memreadings.run, its marker
 memfresh=30                # s: a round this far from now is due; a reading younger than this sq job calls "now"
@@ -1434,8 +1435,9 @@ function mem_line(   f) {
 }
 '
 # what FILE, a snapshot, says now, its lines into memread: a reading younger
-# than memmark is ok, one younger than memkeep older, or with a failed round
-# since it faulted; an older one is none, or failed where the last round failed.
+# than memmark is ok, one younger than memkeep older, an older one none, and
+# none with no reading: by its age alone, whether a round failed since or not.
+# The fifth field is what the last round that could tell said, ok or failed.
 # A reading from the future (a clock stepped back, another host's) is of the
 # moment.  rc 0: whole, well-formed, and its round within memfresh of now; 3:
 # the same, but a round is due; else (missing, unreadable, garbled) nothing in
@@ -1446,9 +1448,8 @@ jobmem_judge() {   # jobmem_judge FILE
 		!mem_line() { bad = 1; exit }
 		{	age = now - mem_taken; if (age < 0) age = 0
 			kept = (mem_taken > 0 && age < keep)
-			out = (mem_said == "failed") ? (kept ? "faulted" : "failed") \
-			    : !kept ? "none" : (age < mark) ? "ok" : "older"
-			printf "%s\t%s\t%s\t%d\n", mem_id, out, kept ? mem_bytes : 0, age
+			out = !kept ? "none" : (age < mark) ? "ok" : "older"
+			printf "%s\t%s\t%s\t%d\t%s\n", mem_id, out, kept ? mem_bytes : 0, age, mem_said
 		}
 		END { d = now - mem_call; exit (NR == 0 || bad) ? 1 : (d >= fresh || -d >= fresh) ? 3 : 0 }' "$1" > "$tmp/memread" 2>/dev/null
 }
@@ -1550,7 +1551,7 @@ jobmem_collect() {   # jobmem_collect [-w]
 		NF != 4 || $1 !~ /^[0-9]+$/ || RT == "" { bad = 1; exit }
 		{ mb = tres_mem($3); printf "%s\t%s\t%.0f\t%s\n", $1, $2, (mb < 0) ? 0 : mb, $4 }
 		END { exit bad }' "$tmp/alloc" > "$tmp/memalloc"
-	then memfail=1; : > "$tmp/memalloc"; return
+	then memfail=1; : > "$tmp/memalloc"; jobmem_snapshot; return 0
 	fi
 	jobmem_snapshot && return
 	# the ids to read, in the order of their ids from where the last round
@@ -2564,23 +2565,26 @@ function source_notes(final) {
 # None for a pending job; for a running one memory only, and only the caller's
 # own (JOBMEM's reading: sstat answers only a job's owner); once it ended, CPU
 # and memory from accounting, when accounting has recorded the end
-function eff_job(c, q, r,   reading, use_pct, mark, cell, at) {
+function eff_job(c, q, r,   reading, failed, measured, use_pct, cell, at) {
   if (c == "PD") return
   if (!(c in DONE)) {
     if (!OWN || c != "R") return
-    reading = mem_outcome(raw, ALLOC, NODES)
-    if (mem_shown(reading)) {
+    reading = mem_outcome(raw, ALLOC, NODES); failed = mem_failed(raw, ALLOC, NODES)
+    measured = (ALLOC > 0 && NODES == "1")     # a job sq asks sstat about
+    if (mem_shown(reading)) {                  # "now" only while true: fresh, and nothing failed since
       use_pct = job_bytes[raw] / (ALLOC * 1048576) * 100
       cell = trim(memcell(job_bytes[raw], ALLOC, "", 0))
-      if (reading == "faulted") cell = paint(mem_ahead_hue("!"), "!") cell
-      line("eff", memline(use_pct, memcolour(use_pct), cell ((reading != "faulted" && job_age[raw] < memfresh) ? " now" : " " ago(job_age[raw]) " ago")))
-      if (reading == "faulted") note("eff", "sstat failed since that reading")
-    } else {                                   # the mark, dim (no reading) or red (failed)
-      mark = (reading == "failed") ? "!" : "?"
-      cell = (ALLOC > 0) ? trim(memcell(0, ALLOC, mark, 0)) : mark; at = index(cell, mark)
-      cell = substr(cell, 1, at - 1) paint(mark == "!" ? "31" : "2", mark) substr(cell, at + 1)
-      line("eff", "  MEM " cells(0, -1, 100, BARW, "") " " sprintf("%6s", "") "  " cell " now")
+      line("eff", memline(use_pct, memcolour(use_pct), cell ((!failed && job_age[raw] < memfresh) ? " now" : " " ago(job_age[raw]) " ago")))
+      if (failed) note("eff", "sstat failed since that reading")
+    } else {                                   # no reading: ?, dim, and no "now" beside no figure
+      cell = (ALLOC > 0) ? trim(memcell(0, ALLOC, "?", 0)) : "?"; at = index(cell, "?")
+      cell = substr(cell, 1, at - 1) paint("2", "?") substr(cell, at + 1)
+      line("eff", "  MEM " cells(0, -1, 100, BARW, "") " " sprintf("%6s", "") "  " cell)
+      if (failed) note("eff", "no reading: sstat failed")
+      else if (measured && !memfail)
+        note("eff", (raw in job_outcome) ? "no reading for 5 minutes: sstat has not answered since" : "no reading yet: sstat has not answered for this job")
     }
+    if (memfail && measured) note("eff", "sstat was not asked: squeue failed to list your running jobs")
     note("eff", "CPU efficiency comes when the job ends")
     return
   }
@@ -6016,9 +6020,9 @@ if [ -n "$myuid" ] && queue_has "$myuid"; then jobmem_collect; fi
 # (memon), and only after the queue call answered with a record.  For gawk:
 # $tmp/memtotal "<id> TAB <MB>" for each record with a mem= (the first of a
 # repeated id stands: -P prints a job once per partition; a record without
-# one leaves its row's MEM at %m), and totfail=1 when the call
+# one leaves its row's MEM a dim "?"), and totfail=1 when the call
 # failed or answered what cannot be read, every record whole: then every cell
-# it would have filled reads "!" and %m.
+# it would have filled reads "?" alone, dim (R5).
 totfail=0
 : > "$tmp/memtotal"
 if [ "$memon" = 1 ] && [ -z "$jerr" ] && queue_has; then
@@ -6522,8 +6526,16 @@ function unreadtext(   o, i, NM) {
 # counts in the order of sinfo (DSTSHORT with the short names of sinfo),
 # DFG[1..DNF] the CPU and the memory figure, DPR the states in the order they
 # are kept, the DNFLT fault states first.  A sum with
-# an unknown term is "?"; "!" stands before a total that counts RealMemory for
-# some node (MEMNOTE: scontrol failed, or gave no usable MemSpecLimit for it)
+# an unknown term is "?", and so is a total that would count RealMemory for some
+# node (MEMNOTE: scontrol failed, or gave no usable MemSpecLimit for it): what
+# jobs can be given there is not known, so sq has no figure for it
+# the digest X with the ? of its memory figure dim, the allocated and the total
+# (no other part of it holds a "?": the state words of sinfo, the CPU figures)
+function digest_dim(x,   at) {
+  if ((at = index(x, " ?/"))) x = substr(x, 1, at) e("2") "?" e("0") substr(x, at + 2)
+  if ((at = index(x, "/?G mem"))) x = substr(x, 1, at) e("2") "?" e("0") substr(x, at + 2)
+  return x
+}
 function digest(   r, s, nc, nord, ns, u, t, i, j, ma, mt, maunk, mtunk) {
   for (r=1; r<=nn; r++) {
     s = nst[r]; if (!(s in nc)) nord[++ns] = s
@@ -6534,7 +6546,7 @@ function digest(   r, s, nc, nord, ns, u, t, i, j, ma, mt, maunk, mtunk) {
   DNS = ns; for (i=1; i<=ns; i++) { DST[i] = nc[nord[i]] " " nord[i]; DSTSHORT[i] = nc[nord[i]] " " node_short_state(nord[i]) }
   DNF = 1; DFG[1] = u+0 "/" t+0 " cpu"
   if (MEMALLOC) DFG[++DNF] = (maunk ? "?" : sprintf("%.0f", ma/1024)) "/" \
-                             (mtunk ? "?" : (MEMNOTE ? "!" : "") sprintf("%.0f", mt/1024)) "G mem"
+                             ((mtunk || MEMNOTE) ? "?" : sprintf("%.0f", mt/1024)) "G mem"
   DNFLT = 0
   for (i=1; i<=ns; i++) if (dfault(nord[i])) DPR[++DNFLT] = i
   j = DNFLT; for (i=1; i<=ns; i++) if (!dfault(nord[i])) DPR[++j] = i
@@ -6652,16 +6664,17 @@ function fcut(i, x, wd) { return (i == 1) ? idform(x, wd) : (i == 4) ? excut(x, 
 # COMPACT keeps own rows at risk longest: 0 from 90 %, 1 from 70 %, 2 the rest
 function memband(g) { return !(g in grp_worst_pct) ? 2 : (grp_worst_pct[g] >= 90) ? 0 : (grp_worst_pct[g] >= 70) ? 1 : 2 }
 # raw row r into its (folded) group g: readings add up, the colour is the
-# fullest task, a failed task counts only while no task has a reading, and the
-# mark before the readings is the strongest of theirs
+# fullest task, and the mark before the readings is ~ if any task has it
 function memadd(g, r,   p) {
   if (!(r in row_outcome)) return
   grp_own[g] = 1
+  if ((r in row_held) && mem_shown(row_held[r])) {   # G3: a reading with no total
+    grp_held_bytes[g] += row_bytes[r]; p = mem_ahead(row_held[r]); if (p != "") grp_held_ahead[g] = p
+  }
   if (row_alloc_mb[r] > 0) grp_alloc_mb[g] += row_alloc_mb[r]; else grp_alloc_unknown[g] = 1
-  if (row_outcome[r] == "failed") grp_failed[g] = 1
   if (mem_shown(row_outcome[r])) {
     p = mem_ahead(row_outcome[r])
-    if (grp_ahead[g] != "!" && p != "") grp_ahead[g] = p
+    if (p != "") grp_ahead[g] = p
     grp_read_bytes[g] += row_bytes[r]; grp_read_alloc_mb[g] += row_alloc_mb[r]
     p = row_bytes[r] / (row_alloc_mb[r] * 1048576) * 100
     if (!(g in grp_worst_pct) || p > grp_worst_pct[g]) grp_worst_pct[g] = p
@@ -6669,12 +6682,11 @@ function memadd(g, r,   p) {
 }
 # the text of group g in a form ("decimal", "whole": form b; "alloc": form a,
 # the allocation as the whole form b prints it, as other rows print a total)
-# and the same text coloured: the number in its band, a mark before it dim or
-# red, or the mark dim (no reading) or red (failed) outside the escape of what
-# follows it
+# and the same text coloured: the number in its band, a mark before it dim,
+# or the mark dim (no reading) outside the escape of what follows it
 function memform_cell(g, form,   mark, markcolour, colour, text, at, ahead) {
-  mark = (g in grp_worst_pct) ? "" : grp_failed[g] ? "!" : "?"
-  markcolour = (mark == "!") ? "31" : "2"
+  mark = (g in grp_worst_pct) ? "" : "?"
+  markcolour = "2"
   if (mark == "") {
     colour = memcolour(grp_worst_pct[g])
     text = (form == "alloc") ? memsize(grp_read_alloc_mb[g], 1) \
@@ -6684,22 +6696,30 @@ function memform_cell(g, form,   mark, markcolour, colour, text, at, ahead) {
     else {
       text = mem_marked(text, ahead); at = index(text, ahead)
       cell_text[g, form] = text
-      cell_coloured[g, form] = substr(text, 1, at - 1) e(mem_ahead_hue(ahead)) ahead e("0") e(colour) substr(text, at + 1) e("0")
+      cell_coloured[g, form] = substr(text, 1, at - 1) e("2") ahead e("0") e(colour) substr(text, at + 1) e("0")
     }
   } else if (!grp_alloc_unknown[g] && grp_alloc_mb[g] > 0) {   # known: after the mark
     text = (form == "alloc") ? mark memsize(grp_alloc_mb[g], 1) : memcell(0, grp_alloc_mb[g], mark, form == "whole")
     at = index(text, mark)
     cell_text[g, form] = text
     cell_coloured[g, form] = substr(text, 1, at - 1) e(markcolour) mark e("0") substr(text, at + 1)
-  } else {                                      # unknown: the mark, then %m
-    text = memtext(mem_as_ever[g], form != "decimal")
-    cell_text[g, form] = mark text
-    cell_coloured[g, form] = e(markcolour) mark e("0") text
+  } else if (form != "alloc" && (g in grp_held_bytes)) {   # a reading, no total: use/?G (G3)
+    text = memheld(grp_held_bytes[g], form == "whole"); ahead = grp_held_ahead[g]; at = index(text, "?")
+    cell_text[g, form] = ahead text
+    cell_coloured[g, form] = (ahead != "" ? e("2") ahead e("0") : "") substr(text, 1, at - 1) e("2") "?" e("0") substr(text, at + 1)
+  } else {                                      # no allocation, no total: ? alone (R5, G2)
+    cell_text[g, form] = mark
+    cell_coloured[g, form] = e(markcolour) mark e("0")
   }
+}
+# a reading of BYTES against an unknown total, in the unit of the reading and
+# its number as memcell prints a use: 17/?G (G3)
+function memheld(bytes, whole,   mb, unit, used) {
+  mb = bytes / 1048576; unit = memunit(mb); used = mb / mb_per(unit)
+  return (whole ? sprintf("%d", int(used)) : memnum(used)) "/?" unit
 }
 function memcells(g) {
   if (g in grp_worst_pct) cell_colour[g] = memcolour(grp_worst_pct[g])   # a cut cell keeps it
-  mem_as_ever[g] = v[g,mc]
   memform_cell(g, "decimal"); memform_cell(g, "whole"); memform_cell(g, "alloc")
   v[g,mc] = cell_text[g, "decimal"]; mem_coloured[g] = cell_coloured[g, "decimal"]
 }
@@ -6722,17 +6742,10 @@ function memform(form,   g, r, f) {   # every MEM cell to FORM; MEM measured aga
 # or whole where own cells go whole.  A folded group shows the sum of the
 # totals of its tasks, and a pending bracket its per-task request times its ×N
 # (a throttle %n does not reduce it), so the same jobs read the same with and
-# without -r.  A task without a total (none in the answer, no mem=, N/A, or
-# no call: a cluster selection) leaves its group %m, per node or per CPU as
-# squeue means it, but printed in the same unit rule (memtext); after a failed
-# call every such cell is a red "!" before its %m, as own cells are when the
-# allocation call fails.
-# %m in the unit rule of a total, WHOLE as the whole form; 0 (--mem=0) and
-# anything that is no size as squeue printed it
-function memtext(raw, whole,   mb) {
-  mb = size_mb(raw)
-  return (mb > 0) ? memsize(mb, whole) : raw
-}
+# without -r.  A task without a total (none in the answer, no mem=, N/A, a
+# failed call, or no call: a cluster selected) reads a dim "?" alone: %m is
+# per node or per CPU, so it cannot stand for the total, and sq cannot tell
+# when it happens to be one.  So does an own running row with no allocation.
 function totadd(g, r,   id) {     # raw row r into its (folded) group g
   if (!mc || (r in row_outcome)) return
   grp_other[g] = 1
@@ -6742,13 +6755,11 @@ function totadd(g, r,   id) {     # raw row r into its (folded) group g
 }
 function othercells(g,   f, text) {   # its text in each form, once the group is whole
   for (f in MEMFORMS) {
-    if (totfail) {
-      text = memtext(v[g,mc], f == "whole")
-      other_text[g, f] = "!" text; other_coloured[g, f] = e("31") "!" e("0") text
-    } else if (g in tot_missing) other_text[g, f] = memtext(v[g,mc], f == "whole")
-    else                         other_text[g, f] = memsize(tot_mb[g], f == "whole")
+    if (totfail || (g in tot_missing)) {        # no total: ? alone
+      other_text[g, f] = "?"; other_coloured[g, f] = e("2") "?" e("0")
+    } else other_text[g, f] = memsize(tot_mb[g], f == "whole")
   }
-  if (totfail) mem_coloured[g] = other_coloured[g, "decimal"]
+  if ((g, "decimal") in other_coloured) mem_coloured[g] = other_coloured[g, "decimal"]
   v[g,mc] = other_text[g, "decimal"]
 }
 
@@ -7487,16 +7498,23 @@ END{
   if (rtrunc || rbad) dq = 0
 
   # ---- the running rows of the caller: what each one reads ----------------
-  # row_outcome ok, older, faulted, failed or none (mem_outcome); row_alloc_mb
-  # its allocation (0: not known), row_bytes the bytes in use.  Not measured
-  # (no allocation, several nodes) or not in the snapshot (started since): none
+  # row_outcome ok, older or none (mem_outcome); row_alloc_mb its allocation
+  # (0: not known), row_bytes the bytes in use.  Not measured (no allocation,
+  # several nodes) or not in the snapshot (started since): none.  With the
+  # allocation call failed, a job in the snapshot was measured, so on one
+  # node, and its allocation is the total of the mirror call, the same tres-alloc
+  # mem= (none if that call failed too: then the reading against ?, 17/?G, or
+  # ? alone; row_held, below).  A job the allocation call did not list takes
+  # the total of the mirror call too, not measured (C22)
   for (r=1; r<=q && memon && myuid != ""; r++) {
     if (row_uid[r] != myuid || qstate[r] != "R") continue
     a = row_jobid[r]
-    if (memfail) { row_outcome[r] = "failed"; continue }
+    if (memfail) { job_alloc_mb[a] = elem(job_total_mb, a) + 0; job_nodes[a] = "1" }
+    else if (!(a in job_alloc_mb)) job_alloc_mb[a] = elem(job_total_mb, a) + 0
     row_alloc_mb[r] = job_alloc_mb[a] + 0
     row_outcome[r] = mem_outcome(a, row_alloc_mb[r], elem(job_nodes, a))   # a job ended since the allocation call has none
     row_bytes[r] = job_bytes[a]
+    if (memfail && !(a in job_total_mb) && (a in job_outcome)) row_held[r] = job_outcome[a]   # G3
   }
 
   # ---- pending start estimates, before folding so they stay per-task ---
@@ -7912,7 +7930,7 @@ END{
   if (SHOW["b1"]) out[++o] = ""
   if (SHOW["nodes"] == 1) {                     # the digest lines up with no table:
     x = dfit(cols - left)                       # the screen right of the margin is its width
-    if (color && (at = index(x, "/!"))) x = substr(x, 1, at) e("31") "!" e("0") substr(x, at + 2)
+    if (color) x = digest_dim(x)
     out[++o] = lm x
   }
   # In place of every node line and bar.  Unlike the queue, no user argument reaches

@@ -1,0 +1,5 @@
+  [2mrecently finished · last 2h[0m
+  [4mJOBID    NAME           STATE            EXIT     ELAPSED    AGO                            [0m
+  [32m11899[0m    [2mfastp      [0m    [32mCOMPLETED    [0m    [2m    0[0m    [2m 24m51s[0m    [2m21m[0m
+  [31m11897[0m    [2mcellranger [0m    [31mOUT_OF_MEMORY[0m    [2m0/oom[0m    [2m  1h02m[0m    [2m48m[0m
+  [32m11893[0m    [2msq-memprobe[0m    [32mCOMPLETED    [0m    [2m    0[0m    [2m  9m05s[0m    [2m 1h[0m
