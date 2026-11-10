@@ -40,8 +40,9 @@ Discussion:
   The file cannot be shown (exit 1), for example: Slurm is unreachable at the
   start; Slurm forgot the job (MinJobAge, often 5 minutes after it ends) and its
   path with it; an interactive job; output to /dev/null; a file not readable, or
-  one the job never wrote; a path that is no regular file, such as a FIFO or a
-  device; and with --no-follow, a job not started or a file not written yet. It
-  is read on this machine, so -M, --federation, --sibling and SLURM_CLUSTERS are
-  refused. Following needs GNU tail 8.28 or newer; --no-follow does without.
-  Exit status: sq help exit.
+  one the job never wrote; a path with %N where squeue names no node for the job
+  (it got none, or squeue does not say which one); a path that is no regular
+  file, such as a FIFO or a device; and with --no-follow, a job not started or a
+  file not written yet. It is read on this machine, so -M, --federation,
+  --sibling and SLURM_CLUSTERS are refused. Following needs GNU tail 8.28 or
+  newer; --no-follow does without. Exit status: sq help exit.

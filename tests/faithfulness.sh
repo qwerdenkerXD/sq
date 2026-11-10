@@ -172,7 +172,7 @@ for f in $job_why_qfields; do wfmt="$wfmt${wfmt:+,}$f:$N" wnames="$wnames${wname
 compare squeue-queue long "$wnames" "$N" squeue-queue \
 	SLURM_TIME_FORMAT=%s SLURM_BITSTR_LEN=0 SQUEUE_FORMAT2="$wfmt" squeue -h -t "$job_why_states"
 
-# ---- sq log's one squeue call: 17 fields of one job (sq's log_ask) -------------
+# ---- sq log's one squeue call: 19 fields of one job (sq's log_ask) -------------
 # The fields as sq lists them (log_fields, read out of sq), each framed by the
 # nonce, the times as epochs; the job is the first that squeue -t all printed
 # above, so it is one squeue still knows
