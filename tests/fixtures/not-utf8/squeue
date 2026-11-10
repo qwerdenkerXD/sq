@@ -2,8 +2,8 @@
 # in ISO-8859-1 leaves them), bidi controls (U+202E, \xe2\x80\xae) and an
 # emoji joined by a ZWJ, which stays
 @include ../_common/squeue-defaults
-i=3001; j=M\xfcller-run; A=3001; tres_alloc=cpu=1,mem=4G,node=1
-i=3002; j=ok-run; u=b\xe9a; A=3002; tres_alloc=cpu=1,mem=4G,node=1
-i=3003; j=a\xe2\x80\xaeb-run; u=c\xe2\x80\xaed; A=3003; tres_alloc=cpu=1,mem=4G,node=1
-i=3004; j=\xf0\x9f\x91\xa9\xe2\x80\x8d\xf0\x9f\x92\xbb-run; A=3004; tres_alloc=cpu=1,mem=4G,node=1
-i=3005; j=on-node; R=n\xe9ode02; A=3005; tres_alloc=cpu=1,mem=4G,node=1
+i=3001; j=M\xfcller-run; A=3001; tres_alloc=cpu=1,node=1
+i=3002; j=ok-run; u=b\xe9a; A=3002; tres_alloc=cpu=1,node=1
+i=3003; j=a\xe2\x80\xaeb-run; u=c\xe2\x80\xaed; A=3003; tres_alloc=cpu=1,node=1
+i=3004; j=\xf0\x9f\x91\xa9\xe2\x80\x8d\xf0\x9f\x92\xbb-run; A=3004; tres_alloc=cpu=1,node=1
+i=3005; j=on-node; R=n\xe9ode02; A=3005; tres_alloc=cpu=1,node=1
