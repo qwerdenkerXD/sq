@@ -14571,7 +14571,7 @@ help memory	A failed sstat marks nothing: the last reading ages as any other, an
 help memory	there is none before sstat's first answer, after 5 minutes without one, or for a job sq does not measure
 help memory	with the totals failing too, your running jobs show their reading against ?, 17/?G, or ? alone without one
 help memory	MEM's marks are dim: ~ before your own job's use, ~41/64G, means an older reading, ? in its place, ?/64G, no reading of it, ? in place of the total, 17/?G, a reading with no total, and ? alone, on any row, that sq has no total for the job.
-help memory	When squeue fails to give the totals, FULL says so in a dim line under the queue table.
+help memory	When a row shows ? because squeue failed to give the totals, FULL says so in a dim line under the queue table.
 help memory	(set at all, even empty), sq has no total for any job, so every MEM cell reads ?, and your own jobs' use is not read either.
 help slurm	select other clusters for the dashboard (MEM then reads ?: sq help memory)
 help efficiency	once sstat failed since, a line saying so); ? where there is none, with a line saying why for a job sq measures

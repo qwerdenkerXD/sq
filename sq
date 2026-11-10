@@ -4696,9 +4696,9 @@ help_screen_memory() { cat <<'HELP_SCREEN_EOF'
 > MEM's marks are dim: ~ before your own job's use, ~41/64G, means an older
 > reading, ? in its place, ?/64G, no reading of it, ? in place of the total,
 > 17/?G, a reading with no total, and ? alone, on any row, that sq has no
-> total for the job.  When squeue fails to give the totals, FULL says so in a
-> dim line under the queue table.  The totals
-> cost one more squeue call per refresh, made only while MEM is shown and no
+> total for the job.  When a row shows ? because squeue failed to give the
+> totals, FULL says so in a dim line under the queue table.  The totals cost
+> one more squeue call per refresh, made only while MEM is shown and no
 > cluster is selected: under -M, --federation, --sibling, SLURM_CLUSTERS or
 > SQUEUE_FEDERATION, SQUEUE_SIB, SQUEUE_SIBLING (set at all, even empty), sq
 > has no total for any job, so every MEM cell reads ?, and your own jobs' use
