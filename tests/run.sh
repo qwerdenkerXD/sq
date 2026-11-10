@@ -8182,7 +8182,7 @@ sq log: job %s ended: COMPLETED (exit code 0:0)"
 	sq_run "$(log_fx nothet <<<'StateCompact=R')" -- log 500+1
 	need "N+K on a job that is no het job: rc 2" eval 'rc_is 2 && err_is "sq log: 500 is not a het job, so 500+1 names no component of one; e.g. sq log 500"'
 
-	sq_run "$(log_fx interactive <<<'BatchFlag=0; STDOUT=N/A; STDERR=N/A')" -- log 500
+	sq_run "$(log_fx interactive <<<'BatchFlag=0; BatchHost=node01; STDOUT=N/A; STDERR=N/A')" -- log 500
 	need "an interactive job: rc 1" eval 'rc_is 1 && err_is "sq log: job 500 is an interactive job; its output went to its terminal"'
 	sq_run "$(log_fx null <<<'STDOUT=/dev/null; STDERR=/dev/null')" -- log 500
 	need "-o none: rc 1" eval 'rc_is 1 && err_is "sq log: job 500'"'"'s output is discarded (it goes to /dev/null)"'
@@ -8648,7 +8648,7 @@ EOF
 	need "a task by its unique id (11559, real rows): rc 0, that task, the id in its title, no note about it" eval '
 		rc_is 0 && err_empty && title_is "▌ 11367_230 (unique id 11559)  j · hal" && kv_is state "COMPLETED · exit 0" && ! notes | grep -q 11559'
 	d=$(job_fx meta squeue-all <<'EOF'
-JobID=11367; ArrayJobID=11367; ArrayTaskID=215-216%5; StateCompact=PD; Reason=JobArrayTaskLimit; UserName=hal; UserID=1033; Name=sweep; NumCPUs=1; tres_alloc=cpu=1,mem=7800M,node=1,billing=1; TimeLimit=UNLIMITED; TimeLeft=UNLIMITED; TimeUsed=0:00; StartTime=N/A; EndTime=N/A; NodeList=; BatchHost=; STDOUT=/w/slurm-11367.out; STDERR=/w/slurm-11367.out
+JobID=11367; ArrayJobID=11367; ArrayTaskID=215-216%5; StateCompact=PD; Reason=JobArrayTaskLimit; UserName=hal; UserID=1033; Name=sweep; NumCPUs=1; tres_alloc=cpu=1,mem=7800M,node=1,billing=1; TimeLimit=UNLIMITED; TimeLeft=UNLIMITED; TimeUsed=0:00; StartTime=N/A; EndTime=N/A; NodeList=; BatchHost=n/a; STDOUT=/w/slurm-11367.out; STDERR=/w/slurm-11367.out
 EOF
 )
 	job_run "$d" -- --no-color job 11367_216
@@ -8727,6 +8727,12 @@ EOF
 	job_run "$d" -- --no-color job 800
 	need "cancelled while pending (Start None): the same" eval '
 		rc_is 0 && kv_is state "CANCELLED · exit 0" && lacks "  ran " && kv_is CPUs "2 requested" && kv_is memory "4G requested" && notes_are "it never started"'
+	# cancelled within about 5 s of submit: slurmdbd has not yet given the job its
+	# record, so accounting has Start = End (accounting_storage_slurmdbd.c:330-412)
+	d=$(job_fx cxl5 sacct <<<'JobID=800; State=CANCELLED by 1050; AllocCPUS=0; AllocTRES=; ElapsedRaw=0; Submit=\{epoch-15m33s}; Start=\{epoch-15m30s}; NodeList=None assigned')
+	job_run "$d" -- --no-color job 800
+	need "cancelled within about 5 s of submit (Start = End): the same" eval '
+		rc_is 0 && kv_is state "CANCELLED · exit 0" && lacks "  ran " && kv_is CPUs "2 requested" && kv_is memory "4G requested" && notes_are "it never started"'
 	d=$(job_fx lag squeue-all <<<'JobID=800'); job_fx lag sacct <<<'JobID=800; State=RUNNING; End=Unknown; ElapsedRaw=1200' > /dev/null
 	job_run "$d" -- --no-color job 800
 	need "squeue says COMPLETED, accounting still RUNNING: squeue's state and times, efficiency only that accounting has no end yet" eval '
@@ -8736,7 +8742,7 @@ EOF
 	d=$(job_fx stopped squeue-all <<<'JobID=800; StateCompact=ST; EndTime=N/A'); job_fx stopped sacct <<<'JobID=800; State=STOPPED; End=Unknown' > /dev/null
 	job_run "$d" -- --no-color job 800
 	need "a stopped job (ST): its state is STOPPED" eval 'rc_is 0 && err_empty && kv_is state "STOPPED on fb2-bioinf (LocalQ)"'
-	d=$(job_fx interactive squeue-all <<<'JobID=800; BatchFlag=0'); job_fx interactive sacct <<<'JobID=800' > /dev/null
+	d=$(job_fx interactive squeue-all <<<'JobID=800; BatchFlag=0; BatchHost=fb2-bioinf'); job_fx interactive sacct <<<'JobID=800' > /dev/null
 	job_run "$d" -- --no-color job 800
 	need "an interactive job: its output went to its terminal" eval 'rc_is 0 && kv_is output "its terminal (an interactive job)" && lacks "stdout"'
 	d=$(job_fx nosteps sacct <<<'JobID=800; TotalCPU=30:00')
@@ -8766,7 +8772,7 @@ EOF
 	sed -i 's/FailedNode=fb2-bioinf-0; NodeList=fb2-bioinf-0/FailedNode=; NodeList=fb2-bioinf-0/' "$d/sacct"
 	job_run "$d" -- --no-color job 800
 	need "... FailedNode empty: its NodeList" eval 'rc_is 0 && kv_is state "NODE_FAIL on fb2-bioinf-0"'
-	d=$(job_fx nfq squeue-all <<<'JobID=800; StateCompact=NF; exit_code=0:1; NodeList=fb2-bioinf-0; BatchFlag=0')
+	d=$(job_fx nfq squeue-all <<<'JobID=800; StateCompact=NF; exit_code=0:1; NodeList=fb2-bioinf-0; BatchFlag=0; BatchHost=fb2-bioinf')
 	job_run "$d" -- --no-color job 800
 	need "... from squeue alone: its NodeList" eval 'rc_is 0 && kv_is state "NODE_FAIL on fb2-bioinf-0"'
 }
@@ -9166,7 +9172,7 @@ c_why_tail_file() {   # W3, V1-V3
 	d=$(tail_fx devnull STDOUT=/dev/null STDERR=/dev/null)
 	why_run "$d" -- --no-color job 11836
 	need "both discarded: no tail, no note" eval 'rc_is 0 && [ -z "$(why_notes)" ] && ! why_lines | grep -q "ends with"'
-	d=$(tail_fx interactive BatchFlag=0 -- 'fifo media/out.log')
+	d=$(tail_fx interactive BatchFlag=0 BatchHost=fb2-bioinf -- 'fifo media/out.log')
 	why_run "$d" -- --no-color job 11836
 	need "an interactive job: no tail, its file never looked at" eval 'rc_is 0 && [ -z "$(why_notes)" ] && ! why_lines | grep -q "ends with"'
 	# V1: OOM, TIMEOUT, CANCELLED and NODE_FAIL get none, a FIFO there is
@@ -9828,7 +9834,7 @@ record_with() {
 # accounting without it; prints its directory
 pend_fx() {
 	local n=$1; shift
-	record_with 'JobID=800; StateCompact=PD; Reason=None; NodeList=; BatchHost=; StartTime=N/A; EndTime=N/A; TimeUsed=0:00' "$@" | job_fx "$n" squeue-all
+	record_with 'JobID=800; StateCompact=PD; Reason=None; NodeList=; BatchHost=n/a; StartTime=N/A; EndTime=N/A; TimeUsed=0:00' "$@" | job_fx "$n" squeue-all
 }
 pend_why() {   # pend_why "FIELD=value ..." LINE: job 800 so pending has this verdict line (its first)
 	local d; d=$(pend_fx p$((++pend_n)) $1)
@@ -10601,8 +10607,8 @@ c_held_form() {
 }
 # AB1: RD and RF sit on either base, so what the job has tells: no nodes, the
 # pending form (a deleted reservation's hold, reservation.c:833-845; a sibling
-# under the cluster lock, job_mgr.c:17566); nodes, the layout of a running job,
-# held_form's fixtures and dep-rd-run
+# under the cluster lock, job_mgr.c:17563-17565); nodes, the layout of a running
+# job, held_form's fixtures and dep-rd-run
 c_rd_two_forms() {
 	T_TITLE="RESV_DEL_HOLD and REQUEUE_FED on a job with no nodes read as pending in sq job and a parent's row, a task, a record's task, a plain parent; with nodes as a running job, by the job's own NodeList; no new words"
 	array_title_is star-rd-pd '2: 1 running · 1 other'
@@ -11127,6 +11133,8 @@ c_why_ended() {   # J13-J19, V10
 	need "getent hanging, the owner's uid: its owner (V10), within SQ_TIMEOUT" end_why "$d" "cancelled by its owner after it ran 30m00s"
 	d=$(end_fx cxpend 'State=CANCELLED\sby\s1041' AllocCPUS=0 Start=None ElapsedRaw=0 NodeList=None\sassigned); printf 'bob:x:1025:1025::/home/bob:/bin/bash\n' > "$d/passwd"
 	need "cancelled while pending: how long after its submit" end_why "$d" "cancelled by you while it was pending, 35m00s after it was submitted"
+	d=$(end_fx cxpend5 'State=CANCELLED\sby\s1041' AllocCPUS=0 'Submit=\{epoch-15m33s}' 'Start=\{epoch-15m30s}' ElapsedRaw=0 NodeList=None\sassigned)
+	need "cancelled within about 5 s of submit (Start = End, accounting_storage_slurmdbd.c:330-412): pending, how long after its submit" end_why "$d" "cancelled by you while it was pending, 3s after it was submitted"
 	d=$(end_fx cxnobody State=CANCELLED)
 	need "CANCELLED with no one recorded: says so, and when Slurm does that" eval 'end_why "$d" "cancelled after it ran 30m00s; Slurm recorded no one" &&
 		[ "$(why_notes)" = "it records no one when it cancels a job itself (a dependency that can never be met, with --kill-on-invalid-dep; a disabled scrontab entry)" ] && [ "$(calls getent)" = 0 ]'
