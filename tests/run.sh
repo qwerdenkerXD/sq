@@ -4929,7 +4929,7 @@ c_digest_fit() {   # DISPLAY-v4 E AC 1
 			grep -F "nodes: " "$OUT" | grep -qF "/$ESC[2m?$ESC[0m"'
 	done
 	need "scfail-idlebang: idle! is a healthy state, its ! no mark" eval 'plain | grep -qE "^ +nodes: 1 mixed, 1 idle! · 58/152 cpu · 265/[?]G mem$"'
-	# the ! cases: scontrol fine, a total unknown, CR_CORE, a node scontrol did not list
+	# the memory summary's cases: scontrol fine, a total unknown, CR_CORE, a node scontrol did not list
 	for pin in "membar-busy:nodes: 1 mixed, 1 allocated · 82/152 cpu · 335/1052G mem" \
 	           "scfail-memempty:nodes: 1 mixed, 1 allocated · 82/152 cpu · 335/?G mem" \
 	           "crcore-scfail:nodes: 1 mixed, 1 allocated · 82/152 cpu" \
