@@ -14864,7 +14864,7 @@ StateCompact=PD; Reason=Priority; StartTime=N/A; NodeList=; BatchHost=$h; STDOUT
 # forgotten
 EOS
 )" BOUND=40 -- log 500
-		need "AC9 [$k] n03/F3 PD, then gone: the gone words, never squeue's node" eval 'rc_is 1 && err_lines_are "sq log: job 500 is pending (Priority); waiting for it to start" "sq log: job 500 is gone from Slurm; stopping" "sq log: its output path has %N, and squeue never named its node"'
+		need "AC9 [$k] n03/F3 PD, then gone: the gone words, never squeue's node" eval 'rc_is 1 && err_lines_are "sq log: job 500 is pending (Priority); waiting for it to start" "sq log: job 500 is gone from Slurm; stopping" "sq log: its output path has %N, and squeue never named its batch host"'
 		sq_run "$(log_fx k5$k <<EOS
 @step 1
 StateCompact=PD; Reason=JobHeldUser; StartTime=N/A; NodeList=; BatchHost=$h; STDOUT=\\{run}/wd/out-%N.log; STDERR=\\{run}/wd/out-%N.log
@@ -14883,11 +14883,11 @@ EOS
 			'JobID=800; UID=1041; User=fsill; State=CANCELLED by 1041; AllocCPUS=2; ElapsedRaw=60; Start=\{epoch-6m}; End=\{epoch-5m}; NodeList=fb2-bioinf,fb2-bioinf-0'); why_run "$d" -- --no-color job 800
 		need "AC10 [$k] S4 CA after CF with two nodes: squeue does not say which one, never got none" eval 'rc_is 0 && files_lines | grep -qxF "            ↳ %N names its node; squeue does not say which one" && lacks "got none"'
 		sq_run "$(log_fx_files s4l$k "StateCompact=CA; NodeList=node[01-02]; BatchHost=$h; STDOUT=\\{run}/wd/out-%N.log; STDERR=\\{run}/wd/out-%N.log")" -- log --no-follow 500
-		need "AC10 [$k] S4 two nodes in sq log: it ran, squeue does not say on which node" eval 'rc_is 1 && err_lines_are "sq log: job 500 ran, but squeue does not name its node, so %N cannot be filled"'
+		need "AC10 [$k] S4 two nodes in sq log: it ran, squeue does not say on which node" eval 'rc_is 1 && err_lines_are "sq log: job 500 ran, but squeue does not name its batch host, so %N cannot be filled"'
 		d=$(job_fx_both rl$k "JobID=800; StateCompact=R; NodeList=fb2-bioinf,fb2-bioinf-0; BatchHost=$h; EndTime=\\{epoch+14m30s}; STDOUT=/w/out-%N.log; STDERR=/w/out-%N.log" 'JobID=800; State=RUNNING; End=Unknown; ElapsedRaw=1800; NodeList=fb2-bioinf,fb2-bioinf-0'); why_run "$d" -- --no-color job 800
 		need "AC10 [$k] R with two nodes, its host lost: squeue does not say which one" eval 'rc_is 0 && files_lines | grep -qxF "            ↳ %N names its node; squeue does not say which one"'
 		sq_run "$(log_fx_files r1$k "StateCompact=R; NodeList=node01,node02; BatchHost=$h; STDOUT=\\{run}/wd/out-%N.log; STDERR=\\{run}/wd/out-%N.log" 'create wd/out-%N.log NOT THE JOB\n')" BOUND=40 -- log 500
-		need "AC10 [$k] R1 R with two nodes and no host, followed, a file at the literal path: refused at once, not tailed" eval 'rc_is 1 && [ ! -s "$OUT" ] && err_lines_are "sq log: job 500 runs, but squeue does not name its node, so %N cannot be filled"'
+		need "AC10 [$k] R1 R with two nodes and no host, followed, a file at the literal path: refused at once, not tailed" eval 'rc_is 1 && [ ! -s "$OUT" ] && err_lines_are "sq log: job 500 runs, but squeue does not name its batch host, so %N cannot be filled"'
 		# the BH review's LOW-1 (its Q9): a CG job with no node left, as squeue packs node_bitmap_cg, empty
 		# while EpilogSlurmctld runs (job_mgr.c:10911-10918), and no host: it started, so not "known once it starts"
 		d=$(job_fx_both cgn$k "JobID=800; StateCompact=CG; Reason=None; NodeList=; BatchHost=$h; StartTime=\\{epoch-6m}; EndTime=\\{epoch-1s}; TimeUsed=6:00; TimeLeft=54:00; STDOUT=/w/out-%N.log; STDERR=/w/out-%N.log" \
@@ -14905,7 +14905,7 @@ EOS
 	need "AC12 R on two nodes without a host, the default path: no (job runs on )" eval 'rc_is 1 && ! grep -q "runs on" "$ERR" && grep -q "was not written yet$" "$ERR"'
 	# AC13 sq help log lists the refusal
 	sq_run "$(log_fx hl <<<"StateCompact=R")" -- log -h
-	need "AC13 sq log -h names the hostless refusal" eval 'rc_is 0 && plain | tr "\n" " " | grep -qF "a path with %N where squeue names no node for the job"'
+	need "AC13 sq log -h names the hostless refusal" eval 'rc_is 0 && plain | tr -s " \n" " " | grep -qF "a path with %N where squeue does not name the job'\''s batch host (it got none, or squeue does not say which one)"'
 }
 c_hostless_one_node() {   # D12, bh-attack-d12 F1-F10 and its L3
 	T_TITLE="a job without BatchHost on one node (NodeList one name, not CG, never resized) has it as its batch host: %N filled in sq job, sq log (runs on it, reads its file, follows it) and the why tail; several nodes, node[01], CG and a resized job are not filled"
@@ -14942,19 +14942,21 @@ EOS
 		need "F5 [$k] CF one node: filled (pick_batch_host can pick only it), no note" eval 'rc_is 0 && files_lines | grep -qxF "  stdout    /w/out-fb2-bioinf.log" && [ -z "$(files_lines | grep "↳")" ]'
 		# not filled: node[01], CG, a resized job (several nodes: hostless_paths AC10)
 		sq_run "$(log_fx_files br$k "StateCompact=CA; NodeList=node[01]; BatchHost=$h; $LP" 'create wd/out-node01.log hello\n')" -- log --no-follow 500
-		need "F7 [$k] node[01] (squeue prints none such): not filled" eval 'rc_is 1 && err_lines_are "sq log: job 500 ran, but squeue does not name its node, so %N cannot be filled"'
+		need "F7 [$k] node[01] (squeue prints none such): not filled" eval 'rc_is 1 && err_lines_are "sq log: job 500 ran, but squeue does not name its batch host, so %N cannot be filled"'
 		d=$(job_fx_both cg$k "JobID=800; StateCompact=CG; Reason=None; NodeList=fb2-bioinf-0; BatchHost=$h; StartTime=\\{epoch-6m}; EndTime=\\{epoch-1s}; TimeUsed=6:00; TimeLeft=54:00; STDOUT=/w/out-%N.log; STDERR=/w/out-%N.log" \
 			'JobID=800; State=COMPLETED; AllocCPUS=4; ElapsedRaw=360; Start=\{epoch-6m}; End=\{epoch-1s}; NodeList=fb2-bioinf,fb2-bioinf-0'); why_run "$d" -- --no-color job 800
 		need "F8 [$k] CG one node left (node_bitmap_cg): not filled" eval 'rc_is 0 && files_lines | grep -qxF "  stdout    /w/out-%N.log"'
 		sq_run "$(log_fx_files cgl$k "StateCompact=CG; NodeList=node02; BatchHost=$h; $LP" 'create wd/out-node02.log NOT THE JOB\n')" -- log --no-follow 500
-		need "F8 [$k] CG one node left in sq log: refused, the other node's file not read" eval 'rc_is 1 && [ ! -s "$OUT" ] && err_lines_are "sq log: job 500 runs, but squeue does not name its node, so %N cannot be filled"'
+		need "F8 [$k] CG one node left in sq log: refused, the other node's file not read" eval 'rc_is 1 && [ ! -s "$OUT" ] && err_lines_are "sq log: job 500 runs, but squeue does not name its batch host, so %N cannot be filled"'
 		# L3: ResizeTime other than N/A, a job once resized, whose NodeList a shrink
 		# rewrote; 23.11.4 prints its time through _print_secs times 60, past
 		# YEAR_SECONDS, so INVALID (print.c:2049-2057, 359-370)
 		d=$(job_fx_both rz$k "JobID=800; StateCompact=R; NodeList=fb2-bioinf-0; BatchHost=$h; ResizeTime=INVALID; $RUNQ; STDOUT=/w/out-%N.log; STDERR=/w/out-%N.log" "$RUNA; NodeList=fb2-bioinf-0"); why_run "$d" -- --no-color job 800
 		need "L3 [$k] R one node, resized: not filled, squeue does not say which one" eval 'rc_is 0 && files_lines | grep -qxF "  stdout    /w/out-%N.log" && files_lines | grep -qxF "            ↳ %N names its node; squeue does not say which one"'
 		sq_run "$(log_fx_files rzl$k "StateCompact=R; NodeList=node01; BatchHost=$h; ResizeTime=INVALID; $LP" 'create wd/out-node01.log NOT THE JOB\n')" -- log --no-follow 500
-		need "L3 [$k] R one node, resized, in sq log: refused, the file at the node's name not read" eval 'rc_is 1 && [ ! -s "$OUT" ] && err_lines_are "sq log: job 500 runs, but squeue does not name its node, so %N cannot be filled"'
+		need "L3 [$k] R one node, resized, in sq log: refused, the file at the node's name not read" eval 'rc_is 1 && [ ! -s "$OUT" ] && err_lines_are "sq log: job 500 runs, but squeue does not name its batch host, so %N cannot be filled"'
+		sq_run "$(log_fx_files rzf$k "StateCompact=F; exit_code=1:0; NodeList=node01; BatchHost=$h; ResizeTime=INVALID; $LP" 'create wd/out-node01.log NOT THE JOB\n')" -- log --no-follow 500
+		need "L3 [$k] F one node, resized, in sq log: ran, refused, the file at the node's name not read" eval 'rc_is 1 && [ ! -s "$OUT" ] && err_lines_are "sq log: job 500 ran, but squeue does not name its batch host, so %N cannot be filled"'
 		# the why tail reads the filled path
 		d=$(job_fx_both f10$k "JobID=800; UserName=fsill; UserID=1041; StateCompact=F; Reason=NonZeroExitCode; exit_code=1:0; NodeList=fb2-bioinf; BatchHost=$h; StartTime=\\{epoch-6m}; EndTime=\\{epoch-5m}; TimeUsed=1:00; TimeLeft=59:00; WorkDir=\\{run}/w; STDOUT=\\{run}/w/out-%N.log; STDERR=\\{run}/w/out-%N.log" \
 			'JobID=800; UID=1041; User=fsill; State=FAILED; ExitCode=1:0; AllocCPUS=2; ElapsedRaw=60; Start=\{epoch-6m}; End=\{epoch-5m}; NodeList=fb2-bioinf' 'create w/out-fb2-bioinf.log oops: boom\n' 'touch w/out-fb2-bioinf.log \{now-5m}')
