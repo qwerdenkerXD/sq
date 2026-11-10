@@ -1805,8 +1805,8 @@ log_ask() {   # log_ask ID HOW JOB [TASK]: ask about ID, the record HOW names in
 }
 # A job's output paths, from the raw -o/-e patterns squeue prints, the way its
 # slurmstepd computes them: gawk functions over R[record, squeue -O field
-# name] (JobID ArrayJobID ArrayTaskID BatchHost UserName Name WorkDir STDOUT
-# STDERR), shared by sq log and sq job
+# name] (JobID ArrayJobID ArrayTaskID BatchHost NodeList StateCompact
+# UserName Name WorkDir STDOUT STDERR), shared by sq log and sq job
 fname_awk='
 function onetask(r) { return R[r, "ArrayTaskID"] ~ /^[0-9]+$/ }   # one task, numbered
 # slurmstepd, src/slurmd/common/fname.c (23.11.4): remove_path_slashes()
@@ -1821,13 +1821,22 @@ function unslash(f,   out, i, c) {
 	return out
 }
 function pad(v, wid) { return wid ? sprintf("%0" wid "d", v) : v }
-# The rule, in one place: BatchHost names the batch host of the job, or none.
-# squeue prints "n/a" where the job has none (print.c:524-525: pending,
-# requeued, ended without nodes, or a --batch job before its launch; never a
-# host name, which has no "/"), and an empty field names none either.
+# The rule, in one place: the batch host of the job, or none.  BatchHost
+# names it, but not as "n/a", which squeue prints where the job has none
+# (print.c:524-525: pending, requeued, ended without nodes, or a --batch
+# job before its launch or after a slurmctld restart; never a host name,
+# which has no "/"), nor empty.  Without it, a job on one node (NodeList one
+# name, no "[" or ",") has that node as its batch host, as the batch host is
+# one of the nodes of the job (not on front-end builds; bioserver is not
+# one); a CF job too, as pick_batch_host can pick only it.  Not in CG, where
+# NodeList holds only the nodes still completing (job_mgr.c:10907-10918).
 # batch_host(r): the name, "" for none; batch_short(r): its first label, as
 # %N and the notes print it
-function batch_host(r,   h) { h = R[r, "BatchHost"]; return (h == "n/a") ? "" : h }
+function one_node(r,   n) {
+	n = R[r, "NodeList"]
+	return (n != "" && n !~ /[[,]/ && R[r, "StateCompact"] != "CG") ? n : ""
+}
+function batch_host(r,   h) { h = R[r, "BatchHost"]; if (h == "n/a" || h == "") h = one_node(r); return h }
 function batch_short(r,   h) { h = batch_host(r); sub(/[.].*/, "", h); return h }
 # _create_batch_fname(): %% is %, a width (10 at most) zero-pads the
 # numbers, %N is the batch host short name, %s "batch", %n %t 0; after a
