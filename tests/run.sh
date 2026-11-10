@@ -14888,6 +14888,11 @@ EOS
 		need "AC10 [$k] R with two nodes, its host lost: squeue does not say which one" eval 'rc_is 0 && files_lines | grep -qxF "            ↳ %N names its node; squeue does not say which one"'
 		sq_run "$(log_fx_files r1$k "StateCompact=R; NodeList=node01,node02; BatchHost=$h; STDOUT=\\{run}/wd/out-%N.log; STDERR=\\{run}/wd/out-%N.log" 'create wd/out-%N.log NOT THE JOB\n')" BOUND=40 -- log 500
 		need "AC10 [$k] R1 R with two nodes and no host, followed, a file at the literal path: refused at once, not tailed" eval 'rc_is 1 && [ ! -s "$OUT" ] && err_lines_are "sq log: job 500 runs, but squeue does not name its node, so %N cannot be filled"'
+		# the BH review's LOW-1 (its Q9): a CG job with no node left, as squeue packs node_bitmap_cg, empty
+		# while EpilogSlurmctld runs (job_mgr.c:10911-10918), and no host: it started, so not "known once it starts"
+		d=$(job_fx_both cgn$k "JobID=800; StateCompact=CG; Reason=None; NodeList=; BatchHost=$h; StartTime=\\{epoch-6m}; EndTime=\\{epoch-1s}; TimeUsed=6:00; TimeLeft=54:00; STDOUT=/w/out-%N.log; STDERR=/w/out-%N.log" \
+			'JobID=800; State=COMPLETED; AllocCPUS=2; ElapsedRaw=360; Start=\{epoch-6m}; End=\{epoch-1s}; NodeList=fb2-bioinf'); why_run "$d" -- --no-color job 800
+		need "LOW-1 [$k] CG with no node left in sq job: squeue names none now, never known once it starts" eval 'rc_is 0 && files_lines_are "  work dir  /w" "  stdout    /w/out-%N.log" "  stderr    into stdout" "            ↳ %N names its node, squeue names none now"'
 	done
 	# AC12 controls: a host, and the default pattern
 	d=$(job_fx_both c6 "JobID=800; StateCompact=R; NodeList=fb2-bioinf; EndTime=\\{epoch+14m30s}; STDOUT=/w/out-%N.log; STDERR=/w/out-%N.log" 'JobID=800; State=RUNNING; End=Unknown; ElapsedRaw=1800'); why_run "$d" -- --no-color job 800

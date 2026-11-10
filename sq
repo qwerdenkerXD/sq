@@ -2663,12 +2663,17 @@ function never_started(q, r) {
 # The note under a path whose %N has no node to name (fname_awk's HOSTLESS),
 # from squeue's record: a job with nodes but no batch host (a --batch job,
 # its host chosen at launch, or one that lost it) is not one that got none;
-# CONFIGURING has not launched yet.  A requeue (RestartCnt) is not a run, so
-# earlier runs are named only as sacct -D finds them
+# CONFIGURING has not launched yet.  Only a job that has not started (pending,
+# held, CONFIGURING) waits for its node; one that started may have none left
+# in squeue, as a CG job whose node_bitmap_cg is empty while EpilogSlurmctld
+# runs.  A requeue (RestartCnt) is not a run, so earlier runs are named only
+# as sacct -D finds them
 function hostless_notes(q, final) {
   if (R[q, "NodeList"] != "" && R[q, "StateCompact"] != "CF") note("files", "%N names its node; squeue does not say which one")
   else if (final) note("files", "%N names its node, and it got none" (R[q, "RestartCnt"] + 0 > 0 ? " after its requeue" : ""))
-  else            note("files", "%N names its node, known once it starts")
+  else if (pending_form(R[q, "StateCompact"], R[q, "NodeList"]) || R[q, "StateCompact"] == "CF")
+                  note("files", "%N names its node, known once it starts")
+  else            note("files", "%N names its node, squeue names none now")
   if (R[q, "RestartCnt"] + 0 > 0) note("files", "nodes of earlier runs, if any: sacct -D -X -j " R[q, "JobID"] " -o NodeList")
 }
 
