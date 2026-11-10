@@ -5450,7 +5450,9 @@ c_stale_inuse() {   # R3-3 AC 1-3, 5, 8
 }
 # R3-3 AC 4: the allocated view and every fixture with a down, drained or * node
 # besides R3-3's own draw what 7fd9bd6 drew (frozen goldens written by its sq:
-# run.sh --pin-frozen stale_untouched with SQ_UNDER_TEST naming it)
+# run.sh --pin-frozen stale_untouched with SQ_UNDER_TEST naming it), on today's
+# fixtures.  One line is BANG's, not 7fd9bd6's: big40.compact.w80h30's line 3
+# reads 3135/?G (R6, Franz 2026-11-09), so after a re-pin from 7fd9bd6 put it back
 stale_untouched_fx=(stale-alloc stale-states-alloc alloc-freemem ck-alloc busy24 membar-down bars-down scfail-downlast big40 big40faults guard guard3 pct)
 c_stale_untouched() {   # R3-3 AC 4, and the CPU bars of AC 5
 	T_TITLE="the allocated view and every other fixture with a down, drained or * node draw what 7fd9bd6 drew, colour on and off, FULL and COMPACT"
@@ -5557,6 +5559,9 @@ c_membar_fail() {
 # was, and every screen keeps its lines and their order: frozen goldens of
 # 4dae676's screens (the scontrol line masked where rule N changes it), written by
 #   SQ_UNDER_TEST=<4dae676's sq> tests/run.sh --pin-frozen membar_fail_unknown
+# on today's fixtures.  BANG's B4 (Franz 2026-11-10) is not 4dae676's: the MEM cells
+# of crcore-scfail and scfail-inuse read ? (CR_CORE gives no total), pinned from
+# BANG's build, so after a re-pin from 4dae676 pin those two from today's build
 s2gold=$here/goldens/s2
 scontrol_note() { plain | grep -E '^ *↳ (memory counts RealMemory|scontrol failed)' | sed -E 's/^ +//'; }
 scontrol_note_mask() { frozen_mask "$1" | sed -E 's/↳ (memory counts RealMemory: )?scontrol .*$/↳ <the scontrol line>/'; }
