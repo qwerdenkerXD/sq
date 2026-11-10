@@ -8204,7 +8204,7 @@ sq log: job 500 ended: COMPLETED (exit code 0:0)"'
 	sq_run "$fx" SQUEUE_USERS=nobody SQUEUE_PARTITION=x SQUEUE_SORT=bogus SQUEUE_FORMAT=%i SQUEUE_STATES=PD SLURM_TIME_FORMAT=relative SLURM_BITSTR_LEN=5 -- log --no-follow 500
 	need "inherited SQUEUE_* unset, SQUEUE_FORMAT2 framed, %s and 0 pinned" eval 'rc_is 0 && out_is "both
 " && only_format2 && [ "$(env_of squeue 1 SLURM_TIME_FORMAT)" = %s ] && [ "$(env_of squeue 1 SLURM_BITSTR_LEN)" = 0 ]'
-	need "the format: the 17 fields, each ending in the nonce" eval 'n=$(env_of squeue 1 SQ_NONCE); [ "$(env_of squeue 1 SQUEUE_FORMAT2)" = "$(for f in JobID ArrayJobID ArrayTaskID HetJobID HetJobOffset StateCompact RestartCnt BatchFlag BatchHost WorkDir STDOUT STDERR UserName Name StartTime Reason exit_code; do printf "%s:%s," "$f" "$n"; done | sed "s/,\$//")" ]'
+	need "the format: the 18 fields, each ending in the nonce" eval 'n=$(env_of squeue 1 SQ_NONCE); [ "$(env_of squeue 1 SQUEUE_FORMAT2)" = "$(for f in JobID ArrayJobID ArrayTaskID HetJobID HetJobOffset StateCompact RestartCnt BatchFlag BatchHost WorkDir STDOUT STDERR UserName Name StartTime Reason exit_code NodeList; do printf "%s:%s," "$f" "$n"; done | sed "s/,\$//")" ]'
 	sq_run "$fx" SLURM_CLUSTERS=other -- log 500
 	need "SLURM_CLUSTERS: refused" eval 'rc_is 2 && no_slurm_call && err_is "sq log: job output files are read on this machine; unset SLURM_CLUSTERS"'
 	sq_run "$fx" SLURM_CLUSTERS= -- log 500
@@ -8556,9 +8556,9 @@ c_job_contract() {   # Q0
 	need "no call saw an SQUEUE_* but the SQUEUE_FORMAT2 sq set, nor any SACCT_*" eval 'only_format2 && ! grep "^CALL" "$LOG" | grep -q "SACCT_"'
 	need "every call: SLURM_TIME_FORMAT=%s, SLURM_BITSTR_LEN=0" eval 'all_calls_env SLURM_TIME_FORMAT %s squeue sacct && all_calls_env SLURM_BITSTR_LEN 0 squeue sacct'
 	n=$(env_of squeue 1 SQ_NONCE) n2=$(env_of sacct 1 SQ_NONCE2)
-	need "squeue -h --jobs=11912 -t all: sq log's 17 fields and 12 more in SQUEUE_FORMAT2, each ending in the queue nonce, which no command line carries" eval '
+	need "squeue -h --jobs=11912 -t all: sq log's 18 fields and 11 more in SQUEUE_FORMAT2, each ending in the queue nonce, which no command line carries" eval '
 		argv_has squeue -h --jobs=11912 -t all && [ "$(env_of squeue 1 SQUEUE_FORMAT)" = "(unset)" ] &&
-		[ "$(env_of squeue 1 SQUEUE_FORMAT2)" = "$(for f in JobID ArrayJobID ArrayTaskID HetJobID HetJobOffset StateCompact RestartCnt BatchFlag BatchHost WorkDir STDOUT STDERR UserName Name StartTime Reason exit_code Partition SubmitTime EndTime TimeLimit TimeLeft TimeUsed Dependency NumCPUs NumNodes tres-alloc NodeList UserID; do printf "%s:%s," "$f" "$n"; done | sed "s/,\$//")" ] &&
+		[ "$(env_of squeue 1 SQUEUE_FORMAT2)" = "$(for f in JobID ArrayJobID ArrayTaskID HetJobID HetJobOffset StateCompact RestartCnt BatchFlag BatchHost WorkDir STDOUT STDERR UserName Name StartTime Reason exit_code NodeList Partition SubmitTime EndTime TimeLimit TimeLeft TimeUsed Dependency NumCPUs NumNodes tres-alloc UserID; do printf "%s:%s," "$f" "$n"; done | sed "s/,\$//")" ] &&
 		! grep "^CALL" "$LOG" | cut -f3 | grep -qF "$n"'
 	need "sacct -p --delimiter=<a nonce of its own> -n --noconvert -a -j 11912 -o the 24 fields (TimelimitRaw and FailedNode for the why section), never -X or -D" eval '
 		argv_has sacct -p "--delimiter=$n2" -n --noconvert -a -j 11912 -o JobID,JobIDRaw,UID,User,State,ExitCode,ElapsedRaw,AllocCPUS,ReqCPUS,ReqTRES,AllocTRES,TotalCPU,TRESUsageInTot,TRESUsageInMax,NTasks,Submit,Start,End,NodeList,Partition,WorkDir,TimelimitRaw,FailedNode,JobName &&

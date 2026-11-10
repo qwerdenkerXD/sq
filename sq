@@ -1776,7 +1776,7 @@ log_refuse_cluster() {
 # calls (-O reads Field:suffix as size 0, the field whole), and the time and
 # bitstring formats pinned
 log_fields="JobID ArrayJobID ArrayTaskID HetJobID HetJobOffset StateCompact RestartCnt
-	BatchFlag BatchHost WorkDir STDOUT STDERR UserName Name StartTime Reason exit_code"
+	BatchFlag BatchHost WorkDir STDOUT STDERR UserName Name StartTime Reason exit_code NodeList"
 log_ask() {   # log_ask ID HOW JOB [TASK]: ask about ID, the record HOW names into log_*
 	SLURM_TIME_FORMAT=%s SLURM_BITSTR_LEN=0 SQUEUE_FORMAT2=$log_fmt \
 		collect -w facts squeue -h --jobs="$1" -t all
@@ -1821,17 +1821,27 @@ function unslash(f,   out, i, c) {
 	return out
 }
 function pad(v, wid) { return wid ? sprintf("%0" wid "d", v) : v }
+# The rule, in one place: BatchHost names the batch host of the job, or none.
+# squeue prints "n/a" where the job has none (print.c:524-525: pending,
+# requeued, ended without nodes, or a --batch job before its launch; never a
+# host name, which has no "/"), and an empty field names none either.
+# batch_host(r): the name, "" for none; batch_short(r): its first label, as
+# %N and the notes print it
+function batch_host(r,   h) { h = R[r, "BatchHost"]; return (h == "n/a") ? "" : h }
+function batch_short(r,   h) { h = batch_host(r); sub(/[.].*/, "", h); return h }
 # _create_batch_fname(): %% is %, a width (10 at most) zero-pads the
 # numbers, %N is the batch host short name, %s "batch", %n %t 0; after a
 # width an unknown letter keeps only the width last digit, and an unknown
-# letter without one stays as written, "%" and all
-function expand(f, r,   out, p, q, n, c, wid, host, v) {
+# letter without one stays as written, "%" and all.  A %N of a job without a
+# host stays as written too, width and all, and HOSTLESS says so: the path
+# then names no file (no slurmstepd ever expanded it)
+function expand(f, r,   out, p, pc, q, n, c, wid, host, v) {
 	n = length(f); p = q = 1
-	host = R[r, "BatchHost"]; sub(/[.].*/, "", host)
+	host = batch_short(r)
 	while (p <= n) {
 		if (substr(f, p, 1) != "%") { p++; continue }
 		if (substr(f, p + 1, 1) == "%") { out = out substr(f, q, p + 1 - q); p += 2; q = p; continue }
-		p++; wid = 0
+		pc = p; p++; wid = 0
 		if (substr(f, p, 1) ~ /[0-9]/) {
 			out = out substr(f, q, p - 1 - q)
 			match(substr(f, p), /^[0-9]+/)
@@ -1844,7 +1854,7 @@ function expand(f, r,   out, p, q, n, c, wid, host, v) {
 		else if (c == "A") v = pad(R[r, "ArrayJobID"], wid)
 		else if (c == "j" || c == "J") v = pad(R[r, "JobID"], wid)
 		else if (c == "n" || c == "t") v = pad(0, wid)
-		else if (c == "N") v = host
+		else if (c == "N") { v = host; if (v == "") { v = substr(f, pc, p + 1 - pc); HOSTLESS = 1 } }
 		else if (c == "s") v = "batch"
 		else if (c == "u") v = R[r, "UserName"]
 		else if (c == "x") v = R[r, "Name"]
@@ -1856,6 +1866,7 @@ function expand(f, r,   out, p, q, n, c, wid, host, v) {
 # fname_create(): a relative pattern is joined to the work dir, and one
 # with a backslash is appended to it as it is, without a "/" (sic)
 function fullpath(f, r,   dir) {
+	HOSTLESS = 0   # here, not in expand(): a backslash path never expands, and must not keep a flag
 	if (substr(f, 1, 1) == "/") return index(f, "\\") ? unslash(f) : expand(f, r)
 	dir = R[r, "WorkDir"]
 	if (index(f, "\\")) return dir unslash(f)
@@ -1877,13 +1888,15 @@ function errpat(r) { return (R[r, "STDERR"] == R[r, "STDOUT"]) ? outpat(r) : R[r
 #            nothet, bad
 #   ok:      via: "", last (the array's last task) or het (a component, and
 #            leader and offset name its het job and place); jobid, tid
-#            (ArrayTaskID), state, restart, batch, host, reason, exit, and
-#            out and err, the two paths
+#            (ArrayTaskID), state, restart, batch, host (batch_host: ""
+#            for none), nodes (NodeList), reason, exit, out and err, the
+#            two paths, and outhostless and errhostless, each 1 where its
+#            path has a %N with no node to name
 #   array, tasks: first (the smallest task id) and list (up to 10)
 #   leader:  leader and offset
 # log_keys are those keys, each kept in log_<key>; log_why, which log_ask
 # sets for a failed or unreadable answer, is not one of them
-log_keys="verdict via jobid tid state restart batch host reason exit out err first list leader offset"
+log_keys="verdict via jobid tid state restart batch host nodes reason exit out err outhostless errhostless first list leader offset"
 # HOW is job (a plain id: the job itself, the leader of its het job, or the
 # last task of an array, which carries the array's id), task (JOB_TASK),
 # het (the leader of het job JOB) or tasks (array JOB's task ids).
@@ -1900,9 +1913,10 @@ log_pick() {   # log_pick HOW JOB [TASK]
 	function ok(r, via) {
 		put("verdict", "ok"); put("via", via)
 		put("jobid", R[r, "JobID"]); put("tid", R[r, "ArrayTaskID"]); put("state", R[r, "StateCompact"])
-		put("restart", R[r, "RestartCnt"]); put("batch", R[r, "BatchFlag"]); put("host", R[r, "BatchHost"])
+		put("restart", R[r, "RestartCnt"]); put("batch", R[r, "BatchFlag"]); put("host", batch_host(r)); put("nodes", R[r, "NodeList"])
 		put("reason", R[r, "Reason"]); put("exit", R[r, "exit_code"])
-		put("out", fullpath(outpat(r), r)); put("err", fullpath(errpat(r), r))
+		put("out", fullpath(outpat(r), r)); put("outhostless", HOSTLESS)
+		put("err", fullpath(errpat(r), r)); put("errhostless", HOSTLESS)
 	}
 	# the task ids of array job, smallest first, at most 10 of them; a
 	# pending part is a bracket expression: a, a-b, a-b:step, %throttle
@@ -1962,14 +1976,34 @@ log_resolve() {
 		[ "$log_err" != /dev/null ] || log_fail "job $log_label's stderr is discarded (it goes to /dev/null); drop --err"
 		[ "$log_err" != "$log_out" ] ||
 			log_note same "job $log_label writes its stderr into its stdout file; $doing that"
-		log_path=$log_err
+		log_path=$log_err log_hostless=$log_errhostless
 	else
 		if [ "$log_out" = /dev/null ]; then
 			[ "$log_err" = /dev/null ] && log_fail "job $log_label's output is discarded (it goes to /dev/null)"
 			log_fail "job $log_label's output is discarded (it goes to /dev/null); its stderr has a file of its own: sq log --err $log_label"
 		fi
-		log_path=$log_out
+		log_path=$log_out log_hostless=$log_outhostless
 	fi
+}
+# A path whose %N has no node to name (fname_awk's HOSTLESS) names no file:
+# said before any read of it, as a file of that name is not the job's.  The
+# words are those of the record judged; ENDING gone: Slurm forgot the job
+log_hostless_fail() {   # log_hostless_fail [ENDING]
+	[ "${log_hostless:-0}" = 1 ] || return 0
+	if [ "${1-}" = gone ]; then   # sq's own words for a job gone, then why there is no file to read
+		log_say "job $log_label is gone from Slurm; stopping"
+		log_fail "its output path has %N, and squeue never named its node"
+	fi
+	if [ -n "$log_nodes" ]; then   # it got nodes, and squeue does not say which one is the batch host
+		local tense=runs; [ "$log_kind" != final ] || tense=ran
+		log_fail "job $log_label $tense, but squeue does not name its node, so %N cannot be filled"
+	fi
+	case $log_kind in
+	final) [ "${log_restart:-0}" = 0 ] && log_fail "job $log_label ended before it started; it wrote no output"
+	       log_say "job $log_label ended without starting after its requeue (restart $log_restart)"
+	       log_fail "nodes of earlier runs, if any: sacct -D -X -j $log_jobid -o NodeList" ;;
+	*)     log_fail "job $log_label has no node in squeue, so %N cannot be filled" ;;
+	esac
 }
 # what a state means here: the job has not started (wait), runs or may still
 # write (run: R, CG, a suspended job, any state sq does not know), ended
@@ -2030,6 +2064,10 @@ log_finish() {   # log_finish ENDING
 	else
 		case $1 in
 			final|gone)
+				# the path of the record that ended, not of the first one seen; a job gone
+				# keeps the last one resolved (the empty answer cleared the fields)
+				[ "$1" != final ] || log_resolve
+				log_hostless_fail $1
 				log_readable || log_fail "job $log_label ended; $log_path was never written"
 				log_dump ;;
 		esac
@@ -2151,9 +2189,10 @@ sub_log() {
 		case $log_kind in
 			wait|requeue|held) log_fail "job $log_label has not started yet" ;;
 		esac
+		log_hostless_fail
 		if ! log_readable; then
 			[ $log_kind = final ] && log_fail "job $log_label ended; $log_path was never written"
-			log_fail "$log_path was not written yet (job $log_label runs on $log_host)"
+			log_fail "$log_path was not written yet${log_host:+ (job $log_label runs on $log_host)}"
 		fi
 		log_dump
 		[ $log_kind != final ] || { log_state_name "$log_state"
@@ -2187,7 +2226,7 @@ sub_log() {
 				      case $log_reason in ''|None) reason= ;; *) reason=" ($log_reason)" ;; esac
 				      log_note pending "job $log_label is pending$reason; waiting for it to start" ;;
 				run)  if [ $started = 0 ]; then         # the path as the job computed it
-				          started=1; log_resolve
+				          started=1; log_resolve; log_hostless_fail
 				      fi
 				      if [ -z "$log_tail_pid" ]; then
 				          if log_readable; then
@@ -2195,7 +2234,7 @@ sub_log() {
 				                  -- "$log_path" 2> "$tmp/tail.err" & } 2>/dev/null
 				              log_tail_pid=$!; log_pids="$log_tail_pid $log_sentinel_pid"
 				          elif [ $((waited += 1)) -ge 10 ]; then
-				              log_note appear "waiting for $log_path to appear (job $log_label runs on $log_host)"
+				              log_note appear "waiting for $log_path to appear${log_host:+ (job $log_label runs on $log_host)}"
 				          fi
 				      fi ;;
 			esac
@@ -2249,7 +2288,7 @@ job_refuse_cluster() {
 # squeue -O fields: sq log's record (the path functions read theirs by these
 # names) and what the report shows; sacct -o fields, the job name last
 job_qfields="$log_fields Partition SubmitTime EndTime TimeLimit TimeLeft TimeUsed Dependency NumCPUs
-	NumNodes tres-alloc NodeList UserID"
+	NumNodes tres-alloc UserID"
 job_afields="JobID JobIDRaw UID User State ExitCode ElapsedRaw AllocCPUS ReqCPUS ReqTRES AllocTRES
 	TotalCPU TRESUsageInTot TRESUsageInMax NTasks Submit Start End NodeList Partition WorkDir TimelimitRaw
 	FailedNode JobName"
@@ -2609,6 +2648,18 @@ function never_started(q, r) {
   return R[q, "NodeList"] == ""
 }
 
+# The note under a path whose %N has no node to name (fname_awk's HOSTLESS),
+# from squeue's record: a job with nodes but no batch host (a --batch job,
+# its host chosen at launch, or one that lost it) is not one that got none;
+# CONFIGURING has not launched yet.  A requeue (RestartCnt) is not a run, so
+# earlier runs are named only as sacct -D finds them
+function hostless_notes(q, final) {
+  if (R[q, "NodeList"] != "" && R[q, "StateCompact"] != "CF") note("files", "%N names its node; squeue does not say which one")
+  else if (final) note("files", "%N names its node, and it got none" (R[q, "RestartCnt"] + 0 > 0 ? " after its requeue" : ""))
+  else            note("files", "%N names its node, known once it starts")
+  if (R[q, "RestartCnt"] + 0 > 0) note("files", "nodes of earlier runs, if any: sacct -D -X -j " R[q, "JobID"] " -o NodeList")
+}
+
 # ---- sq job ID: one job, or one task -------------------------------------------
 # the state line of an ended job: its exit, but for a NODE_FAIL job the node
 # it lost, as a step Slurm killed with it (signal 9) would read as though the
@@ -2656,7 +2707,7 @@ function reason_said(reason) { return (reason != "" && reason != "None") ? " (" 
 # soon says PENDING; nothing for 0:0
 function held_exit(said) { return (said == " · exit 0") ? "" : said }
 function build_job(   q, r, c, final, pending, never, name, user, unique, state, reason, held, dependency, start, submit,
-                      left, ended, req_cpus, req_mb, req_text, alloc_cpus, limit, out, err) {
+                      left, ended, req_cpus, req_mb, req_text, alloc_cpus, limit, out, err, outhl, errhl) {
   q = qrow; r = arow; c = STATE
   final = (c in DONE); never = final && never_started(q, r); pending = pending_form(c, q ? R[q, "NodeList"] : "")
   name = q ? R[q, "Name"] : A[r, "JobName"]; user = q ? R[q, "UserName"] : A[r, "User"]
@@ -2729,8 +2780,9 @@ function build_job(   q, r, c, final, pending, never, name, user, unique, state,
     kv("files", "work dir", R[q, "WorkDir"])
     if (R[q, "BatchFlag"] == "0") kv("files", "output", "its terminal (an interactive job)")
     else {
-      out = fullpath(outpat(q), q); err = fullpath(errpat(q), q)
-      kv("files", "stdout", out); kv("files", "stderr", (err == out) ? "into stdout" : err)
+      out = fullpath(outpat(q), q); outhl = HOSTLESS; err = fullpath(errpat(q), q); errhl = HOSTLESS
+      kv("files", "stdout", out); if (outhl && !errhl) hostless_notes(q, final)
+      kv("files", "stderr", (err == out) ? "into stdout" : err); if (errhl) hostless_notes(q, final)
     }
   } else {
     kv("files", "work dir", A[r, "WorkDir"])
@@ -2913,8 +2965,8 @@ function why_plan(   q, reason, dep, n, cl, i, m, id, pl, pd, inpd, host, path, 
   if (STATE != "F" || R[q, "BatchFlag"] == "0" || !isepoch(R[q, "StartTime"]) || !isepoch(R[q, "EndTime"])) return
   if (errpat(q) != outpat(q) && R[q, "STDERR"] != "/dev/null") { path = fullpath(errpat(q), q); which = "stderr" }
   else if (R[q, "STDOUT"] != "/dev/null") { path = fullpath(outpat(q), q); which = (R[q, "STDERR"] == "/dev/null") ? "stdout" : "output" }
-  if (path == "") return
-  host = R[q, "BatchHost"]; sub(/[.].*/, "", host)
+  if (path == "" || HOSTLESS) return
+  host = batch_short(q)
   put("tail", path); put("which", which); put("start", R[q, "StartTime"]); put("end", R[q, "EndTime"]); put("host", host)
 }
 # the uids of who cancelled the job, a step or a task, for the shell to name
