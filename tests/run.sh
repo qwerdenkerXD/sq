@@ -14701,6 +14701,263 @@ c_help_readme_refs() {   # R10
 	stubs_answer
 }
 
+# BH (bh-design v2, C'; D12 the one-node fill): a %N whose job has no batch host
+# names no file.  AC1-AC15 are bh-design's acceptance criteria, F1-F10 those of
+# the fill (bh-attack-d12); the bracket ids are the attackers' cases.  Each need
+# with a hostless record runs with BatchHost=n/a and with BatchHost= (empty).
+files_lines() { plain | gawk '/^files$/ { on = 1; next } on && /^[a-z]/ { exit } on'; }   # sq job's files section
+files_lines_are() { [ "$(files_lines)" = "$(printf '%s\n' "$@")" ]; }                    # exactly these lines
+efficiency_lines() { plain | gawk '/^efficiency$/ { on = 1; next } on && /^[a-z]/ { exit } on'; }
+job_fx_both() {   # job_fx_both NAME SQUEUE-ROW SACCT-ROW [@file-ARG...]: a job_fx fixture, @file lines first; prints its dir
+	local n=$1 q=$2 s=$3 d; shift 3
+	d=$(job_fx "$n" squeue-all <<<"$q"); job_fx "$n" sacct <<<"$s" > /dev/null
+	if [ $# -gt 0 ]; then { for f; do printf '@file %s\n' "$f"; done; cat "$d/squeue-all"; } > "$d/t" && mv "$d/t" "$d/squeue-all"; fi
+	printf '%s' "$d"
+}
+log_fx_files() {   # log_fx_files NAME ROWS [@file-ARG...]: a log_fx fixture, @file lines first; prints its dir
+	local n=$1 rows=$2 d; shift 2
+	d=$(log_fx "$n" <<<"$rows")
+	if [ $# -gt 0 ]; then { for f; do printf '@file %s\n' "$f"; done; cat "$d/squeue-all"; } > "$d/t" && mv "$d/t" "$d/squeue-all"; fi
+	printf '%s' "$d"
+}
+err_lines_are() { err_is "$(printf '%s\n' "$@")"; }   # stderr is exactly these lines
+no_na_shown() { ! plain | grep -q 'n/a' && ! grep -q 'n/a' "$ERR"; }
+c_hostless_paths() {   # bh-design AC1-AC13
+	T_TITLE="a %N whose job has no batch host (BatchHost n/a or empty, and NodeList not one node) stays as written and names no file: sq job notes why under its line, sq log refuses it in the words of the record judged, the why section never reads it; %%N, a backslash and a host unchanged"
+	local h k d
+	local SPEND='JobID=800; State=PENDING; AllocCPUS=0; AllocTRES=; ElapsedRaw=0; Start=Unknown; End=Unknown; NodeList=None assigned'
+	local SF='JobID=800; UID=1041; User=fsill; State=FAILED; ExitCode=1:0; AllocCPUS=0; AllocTRES=; ElapsedRaw=0; Start=None; End=\{epoch-5m}; NodeList=None assigned'
+	local SCA='JobID=800; UID=1041; User=fsill; State=CANCELLED by 1041; AllocCPUS=0; AllocTRES=; ElapsedRaw=0; Start=None; End=\{epoch-5m}; NodeList=None assigned'
+	local W='WorkDir=\{run}/w'
+	local SACCTD='nodes of earlier runs, if any: sacct -D -X -j 800 -o NodeList'
+	for h in n/a ''; do
+		k=${h:-empty}
+		local PEND="NodeList=; BatchHost=$h; StartTime=N/A; EndTime=N/A; TimeUsed=0:00; TimeLeft=1:00:00"
+		local NOW5="NodeList=; BatchHost=$h; StartTime=\\{epoch-5m}; EndTime=\\{epoch-5m}; TimeUsed=0:00; TimeLeft=1:00:00"
+		local FJ="UserName=fsill; UserID=1041; StateCompact=F; Reason=SystemFailure; exit_code=1:0"
+		local CJ="UserName=fsill; UserID=1041; StateCompact=CA; Reason=None"
+
+		# AC1 13288 in sq job
+		d=$(job_fx_both j1$k "JobID=13288; ArrayJobID=13288; $CJ; SubmitTime=\\{epoch-5m}; $NOW5; WorkDir=/home/fsill; STDOUT=/dev/null/bh-%N-%j.out; STDERR=/dev/null/bh-%N-%j.err" \
+			'JobID=13288; JobIDRaw=13288; UID=1041; User=fsill; Submit=\{epoch-5m}; State=CANCELLED by 1041; AllocCPUS=0; AllocTRES=; ElapsedRaw=0; Start=\{epoch-5m}; End=\{epoch-5m}; NodeList=None assigned')
+		why_run "$d" -- --no-color job 13288
+		need "AC1 [$k] 13288 in sq job: %N as written, one note under stderr, no n/a, no why note" eval 'rc_is 0 &&
+			files_lines_are "  work dir  /home/fsill" "  stdout    /dev/null/bh-%N-13288.out" "  stderr    /dev/null/bh-%N-13288.err" "            ↳ %N names its node, and it got none" &&
+			no_na_shown && [ -z "$(why_notes)" ] && [ "$(efficiency_lines)" = "  ↳ it never started" ]'
+		# AC2 13288 in sq log, --no-follow and follow
+		for f in --no-follow ''; do
+			sq_run "$(log_fx_files l1$k${f:+n} "JobID=13288; ArrayJobID=13288; StateCompact=CA; StartTime=1760000000; NodeList=; BatchHost=$h; STDOUT=/dev/null/bh-%N-%j.out; STDERR=/dev/null/bh-%N-%j.err")" -- log $f 13288
+			need "AC2 [$k] 13288 in sq log ${f:-follow}: ended before it started, rc 1" eval 'rc_is 1 && [ ! -s "$OUT" ] && err_lines_are "sq log: job 13288 ended before it started; it wrote no output"'
+		done
+		# AC3 pending
+		d=$(job_fx_both j2$k "JobID=800; StateCompact=PD; Reason=JobHeldUser; $PEND; STDOUT=/w/out-%N.log; STDERR=/w/out-%N.log" "$SPEND")
+		why_run "$d" -- --no-color job 800
+		need "AC3 [$k] PD in sq job: known once it starts, under stderr" eval 'rc_is 0 && files_lines_are "  work dir    /w" "  stdout      /w/out-%N.log" "  stderr      into stdout" "              ↳ %N names its node, known once it starts" && no_na_shown'
+		sq_run "$(log_fx_files l4$k "StateCompact=PD; Reason=Priority; StartTime=N/A; NodeList=; BatchHost=$h; STDOUT=\\{run}/wd/out-%N.log; STDERR=\\{run}/wd/out-%N.log")" -- log --no-follow 500
+		need "AC3 [$k] PD in sq log --no-follow: has not started yet (as before)" eval 'rc_is 1 && err_lines_are "sq log: job 500 has not started yet"'
+		# AC4 requeued: RestartCnt 1 points at sacct -D, claims no earlier run
+		d=$(job_fx_both j5$k "JobID=800; StateCompact=RH; RestartCnt=1; Reason=launch failure limit exceeded requeued held; $PEND; STDOUT=/w/out-%N.log; STDERR=/w/out-%N.log" "$SPEND")
+		why_run "$d" -- --no-color job 800
+		need "AC4 [$k] RH RestartCnt 1 in sq job: known once it starts, then sacct -D" eval 'rc_is 0 && [ "$(files_lines | tail -n 2)" = "$(printf "%s\n" "              ↳ %N names its node, known once it starts" "              ↳ $SACCTD")" ] && lacks "earlier run is" && lacks "again"'
+		d=$(job_fx_both j5c$k "JobID=800; $CJ; RestartCnt=1; $NOW5; STDOUT=/w/out-%N.log; STDERR=/w/out-%N.log" "$SCA")
+		why_run "$d" -- --no-color job 800
+		need "AC4 [$k] CA RestartCnt 1 in sq job: got none after its requeue, then sacct -D" eval 'rc_is 0 && [ "$(files_lines | tail -n 2)" = "$(printf "%s\n" "            ↳ %N names its node, and it got none after its requeue" "            ↳ $SACCTD")" ]'
+		d=$(job_fx_both k09$k "JobID=800; $FJ; RestartCnt=1; $NOW5; STDOUT=/w/out-%N.log; STDERR=/w/out-%N.log" "$SF")
+		why_run "$d" -- --no-color job 800
+		need "AC4 [$k] k09 F RestartCnt 1: the same notes, no why note" eval 'rc_is 0 && files_lines | grep -qxF "            ↳ %N names its node, and it got none after its requeue" && files_lines | grep -qxF "            ↳ $SACCTD" && [ -z "$(why_notes)" ]'
+		sq_run "$(log_fx_files l5$k "StateCompact=CA; RestartCnt=1; StartTime=1760000000; NodeList=; BatchHost=$h; STDOUT=\\{run}/wd/out-%N.log; STDERR=\\{run}/wd/out-%N.log")" -- log --no-follow 500
+		need "AC4 [$k] CA RestartCnt 1 in sq log: ended without starting after its requeue, then sacct -D" eval 'rc_is 1 && err_lines_are "sq log: job 500 ended without starting after its requeue (restart 1)" "sq log: nodes of earlier runs, if any: sacct -D -X -j 500 -o NodeList"'
+		# AC5 FAILED without nodes: no why note for the hostless path; the default path keeps its own
+		d=$(job_fx_both j4$k "JobID=800; $FJ; $NOW5; $W; STDOUT=\\{run}/w/out-%N.log; STDERR=\\{run}/w/out-%N.log" "$SF" 'fifo w/out-%N.log')
+		why_run "$d" -- --no-color job 800
+		need "AC5 AC6 [$k] F without nodes, a FIFO at the literal path: no why note, never opened, one files note" eval 'rc_is 0 && [ -z "$(why_notes)" ] && lacks "regular file" && lacks "did not answer" &&
+			files_lines | grep -qxF "            ↳ %N names its node, and it got none" && [ "$(files_lines | grep -c "↳")" = 1 ]'
+		d=$(job_fx_both j4d$k "JobID=800; $FJ; $NOW5; $W; STDOUT=\\{run}/w/slurm-800.out; STDERR=\\{run}/w/slurm-800.out" "$SF")
+		why_run "$d" -- --no-color job 800
+		need "AC5 [$k] F without nodes, the default path: its output is not there, no host named" eval 'rc_is 0 && [ "$(why_notes)" = "its output is not there" ] && no_na_shown && [ -z "$(files_lines | grep "↳")" ]'
+		# AC6 the path of the stream judged: J9 (stderr hostless, a FIFO there), J8 (stdout hostless, stderr real and read)
+		d=$(job_fx_both j9$k "JobID=800; $FJ; $NOW5; $W; STDOUT=\\{run}/w/out.log; STDERR=\\{run}/w/err-%N.log" "$SF" 'fifo w/err-%N.log')
+		why_run "$d" -- --no-color job 800
+		need "AC6 [$k] J9 F, -o out.log -e err-%N.log, a FIFO at the literal stderr: never opened, no why note, the note under stderr" eval 'rc_is 0 && [ -z "$(why_notes)" ] && lacks "regular file" && lacks "did not answer" &&
+			[ "$(files_lines | tail -n 2 | head -n 1)" = "  stderr    $RUN/w/err-%N.log" ]'
+		d=$(job_fx_both j8$k "JobID=800; $FJ; $NOW5; $W; STDOUT=\\{run}/w/out-%N.log; STDERR=\\{run}/w/err.log" "$SF" 'create w/err.log oops: no such file\n' 'touch w/err.log \{now-5m}')
+		why_run "$d" -- --no-color job 800
+		need "AC6 [$k] J8 F, -o out-%N.log -e err.log, err.log there: its stderr read, the note under stdout" eval 'rc_is 0 && why_lines | grep -qxF "  its stderr ends with:" && why_lines | grep -qF "oops: no such file" &&
+			[ "$(files_lines | sed -n 3p)" = "            ↳ %N names its node, and it got none" ]'
+		for f in --no-follow ''; do
+			sq_run "$(log_fx_files lit$k${f:+n} "StateCompact=CA; StartTime=1760000000; NodeList=; BatchHost=$h; STDOUT=\\{run}/wd/out-%N.log; STDERR=\\{run}/wd/out-%N.log" 'create wd/out-%N.log NOT THE JOB\n')" -- log $f 500
+			need "AC6 [$k] sq log ${f:-follow}, a file at the literal path: not shown" eval 'rc_is 1 && [ ! -s "$OUT" ] && err_lines_are "sq log: job 500 ended before it started; it wrote no output"'
+		done
+		# AC7 grammar
+		d=$(job_fx_both g5$k "JobID=800; StateCompact=PD; Reason=JobHeldUser; $PEND; STDOUT=/w/out-%5N.log; STDERR=/w/out-%5N.log" "$SPEND"); why_run "$d" -- --no-color job 800
+		need "AC7 [$k] %5N kept with its width, the note" eval 'files_lines | grep -qxF "  stdout      /w/out-%5N.log" && files_lines | grep -qF "↳ %N names its node"'
+		d=$(job_fx_both gp$k "JobID=800; StateCompact=PD; Reason=JobHeldUser; $PEND; STDOUT=/w/out-%%N.log; STDERR=/w/out-%%N.log" "$SPEND"); why_run "$d" -- --no-color job 800
+		need "AC7 [$k] %%N: a literal name, no note" eval 'files_lines | grep -qxF "  stdout      /w/out-%N.log" && [ -z "$(files_lines | grep "↳")" ]'
+		d=$(job_fx_both gb$k "JobID=800; StateCompact=PD; Reason=JobHeldUser; $PEND; STDOUT=/w/out-\\\\%N.log; STDERR=/w/out-\\\\%N.log" "$SPEND"); why_run "$d" -- --no-color job 800
+		need "AC7 [$k] a backslash: no expansion, no note" eval 'files_lines | grep -qxF "  stdout      /w/out-%N.log" && [ -z "$(files_lines | grep "↳")" ]'
+		sq_run "$(log_fx_files gpl$k "StateCompact=CA; StartTime=1760000000; NodeList=; BatchHost=$h; STDOUT=\\{run}/wd/out-%%N.log; STDERR=\\{run}/wd/out-%%N.log" 'create wd/out-%N.log line one\n')" -- log --no-follow 500
+		need "AC7 [$k] sq log, %%N, the file there: read" eval 'rc_is 0 && out_is "line one
+"'
+		sq_run "$(log_fx_files gbl$k "StateCompact=CA; StartTime=1760000000; NodeList=; BatchHost=$h; STDOUT=\\{run}/wd/out-\\\\%N.log; STDERR=\\{run}/wd/out-\\\\%N.log" 'create wd/out-%N.log line two\n')" -- log --no-follow 500
+		need "AC7 [$k] sq log, a backslash, the file there: read" eval 'rc_is 0 && out_is "line two
+"'
+		d=$(job_fx_both mix$k "JobID=800; StateCompact=PD; Reason=JobHeldUser; $PEND; STDOUT=/w/out-%%N.log; STDERR=/w/err-%N.log" "$SPEND"); why_run "$d" -- --no-color job 800
+		need "AC7 [$k] the %%N/%N pair: both show %N, the one note under stderr" eval 'files_lines_are "  work dir    /w" "  stdout      /w/out-%N.log" "  stderr      /w/err-%N.log" "              ↳ %N names its node, known once it starts"'
+		# AC8 the flag is per path (D4)
+		d=$(job_fx_both k06$k "JobID=800; $CJ; $NOW5; STDOUT=/w/out-%N.log; STDERR=/w/err.log" "$SCA"); why_run "$d" -- --no-color job 800
+		need "AC8 [$k] k06 CA -o %N -e err.log: the note under stdout, not under err.log" eval 'files_lines_are "  work dir  /w" "  stdout    /w/out-%N.log" "            ↳ %N names its node, and it got none" "  stderr    /w/err.log"'
+		d=$(job_fx_both j7c$k "JobID=800; StateCompact=PD; Reason=JobHeldUser; $PEND; STDOUT=/w/out-%N.log; STDERR=/w/err.log" "$SPEND"); why_run "$d" -- --no-color job 800
+		need "AC8 [$k] J7 PD -o %N -e err.log: the note under stdout" eval 'files_lines_are "  work dir    /w" "  stdout      /w/out-%N.log" "              ↳ %N names its node, known once it starts" "  stderr      /w/err.log"'
+		d=$(job_fx_both j11$k "JobID=800; StateCompact=PD; Reason=JobHeldUser; $PEND; STDOUT=/w/out.log; STDERR=/w/err-%N.log" "$SPEND"); why_run "$d" -- --no-color job 800
+		need "AC8 [$k] PD -o out.log -e %N: the note under stderr" eval 'files_lines_are "  work dir    /w" "  stdout      /w/out.log" "  stderr      /w/err-%N.log" "              ↳ %N names its node, known once it starts"'
+		d=$(log_fx_files pe$k "StateCompact=CA; StartTime=1760000000; NodeList=; BatchHost=$h; STDOUT=\\{run}/wd/out-%N.log; STDERR=\\{run}/wd/err.log" 'create wd/err.log an error\n')
+		sq_run "$d" -- log --no-follow --err 500
+		need "AC8 [$k] -o %N -e err.log: --err reads err.log" eval 'rc_is 0 && out_is "an error
+"'
+		sq_run "$d" -- log --no-follow 500
+		need "AC8 [$k] -o %N -e err.log: stdout refused" eval 'rc_is 1 && err_lines_are "sq log: job 500 ended before it started; it wrote no output"'
+		d=$(log_fx_files po$k "StateCompact=CA; StartTime=1760000000; NodeList=; BatchHost=$h; STDOUT=\\{run}/wd/out.log; STDERR=\\{run}/wd/err-%N.log" 'create wd/out.log some output\n')
+		sq_run "$d" -- log --no-follow 500
+		need "AC8 [$k] -o out.log -e %N: stdout read" eval 'rc_is 0 && out_is "some output
+"'
+		sq_run "$d" -- log --no-follow --err 500
+		need "AC8 [$k] -o out.log -e %N: --err refused" eval 'rc_is 1 && err_lines_are "sq log: job 500 ended before it started; it wrote no output"'
+		d=$(log_fx_files o5$k "StateCompact=CA; StartTime=1760000000; NodeList=; BatchHost=$h; STDOUT=\\{run}/wd/out-%N.log; STDERR=\\{run}/wd/e\\\\rr.log" 'create wd/err.log backslashed\n')
+		sq_run "$d" -- log --no-follow --err 500
+		need "AC8 [$k] O5 -o %N -e with a backslash: --err reads it (the flag reset per path)" eval 'rc_is 0 && out_is "backslashed
+"'
+		# AC9 followed: the record that ended decides (D1)
+		sq_run "$(log_fx k1$k <<EOS
+@step 1
+StateCompact=PD; Reason=Priority; StartTime=N/A; NodeList=; BatchHost=$h; STDOUT=\\{run}/wd/out-%N.log; STDERR=\\{run}/wd/out-%N.log
+@step 2
+@file create wd/out-node01.log hello from node01\\n
+StateCompact=CD; NodeList=node01; BatchHost=node01.cluster; STDOUT=\\{run}/wd/out-%N.log; STDERR=\\{run}/wd/out-%N.log
+EOS
+)" BOUND=40 -- log 500
+		need "AC9 [$k] m12/F1 PD, then CD on node01 between two polls: its file and the end" eval 'rc_is 0 && out_is "hello from node01
+" && err_lines_are "sq log: job 500 is pending (Priority); waiting for it to start" "sq log: job 500 ended: COMPLETED (exit code 0:0)"'
+		sq_run "$(log_fx k2$k <<EOS
+@step 1
+StateCompact=PD; Reason=Priority; StartTime=N/A; NodeList=; BatchHost=$h; STDOUT=\\{run}/wd/out.log; STDERR=\\{run}/wd/err-%N.log
+@step 2
+@file create wd/err-node01.log Traceback: boom\\n
+StateCompact=F; exit_code=1:0; NodeList=node01; BatchHost=node01.cluster; STDOUT=\\{run}/wd/out.log; STDERR=\\{run}/wd/err-%N.log
+EOS
+)" BOUND=40 -- log --err 500
+		need "AC9 [$k] n02 --err PD, then F on node01 between two polls: its stderr and the end" eval 'rc_is 0 && out_is "Traceback: boom
+" && err_lines_are "sq log: job 500 is pending (Priority); waiting for it to start" "sq log: job 500 ended: FAILED (exit code 1:0)"'
+		sq_run "$(log_fx k3$k <<EOS
+@step 1
+StateCompact=RH; RestartCnt=1; Reason=JobHeldAdmin; StartTime=N/A; NodeList=; BatchHost=$h; STDOUT=\\{run}/wd/out-%N.log; STDERR=\\{run}/wd/out-%N.log
+@step 2
+@file create wd/out-node02.log second run on node02\\n
+StateCompact=CD; RestartCnt=1; NodeList=node02; BatchHost=node02.cluster; STDOUT=\\{run}/wd/out-%N.log; STDERR=\\{run}/wd/out-%N.log
+EOS
+)" BOUND=40 -- log 500
+		need "AC9 [$k] n01/RQ1 RH RestartCnt 1, then CD on node02 between two polls: its file and the end" eval 'rc_is 0 && out_is "second run on node02
+" && err_lines_are "sq log: job 500 is pending (JobHeldAdmin); waiting for it to start" "sq log: job 500 ended: COMPLETED (exit code 0:0)"'
+		sq_run "$(log_fx k4$k <<EOS
+@step 1
+StateCompact=PD; Reason=Priority; StartTime=N/A; NodeList=; BatchHost=$h; STDOUT=\\{run}/wd/out-%N.log; STDERR=\\{run}/wd/out-%N.log
+@step 2
+# forgotten
+EOS
+)" BOUND=40 -- log 500
+		need "AC9 [$k] n03/F3 PD, then gone: the gone words, never squeue's node" eval 'rc_is 1 && err_lines_are "sq log: job 500 is pending (Priority); waiting for it to start" "sq log: job 500 is gone from Slurm; stopping" "sq log: its output path has %N, and squeue never named its node"'
+		sq_run "$(log_fx k5$k <<EOS
+@step 1
+StateCompact=PD; Reason=JobHeldUser; StartTime=N/A; NodeList=; BatchHost=$h; STDOUT=\\{run}/wd/out-%N.log; STDERR=\\{run}/wd/out-%N.log
+@step 2
+StateCompact=CA; StartTime=1760000000; NodeList=; BatchHost=$h; STDOUT=\\{run}/wd/out-%N.log; STDERR=\\{run}/wd/out-%N.log
+EOS
+)" BOUND=40 -- log 500
+		need "AC9 [$k] PD, then CA before it started: ended before it started" eval 'rc_is 1 && err_lines_are "sq log: job 500 is pending (JobHeldUser); waiting for it to start" "sq log: job 500 ended before it started; it wrote no output"'
+		# AC10 nodes but no batch host (D3), on two nodes: one is filled (D12, hostless_one_node)
+		d=$(job_fx_both s3$k "JobID=800; StateCompact=CF; Reason=None; NodeList=fb2-bioinf,fb2-bioinf-0; BatchHost=$h; StartTime=\\{epoch-1m}; EndTime=\\{epoch+59m}; TimeUsed=0:00; TimeLeft=1:00:00; STDOUT=/w/out-%N.log; STDERR=/w/out-%N.log" \
+			'JobID=800; State=RUNNING; AllocCPUS=2; ElapsedRaw=60; Start=\{epoch-1m}; End=Unknown; NodeList=fb2-bioinf,fb2-bioinf-0'); why_run "$d" -- --no-color job 800
+		need "AC10 [$k] S3 CF with two nodes: known once it starts" eval 'rc_is 0 && files_lines | grep -qF "↳ %N names its node, known once it starts"'
+		sq_run "$(log_fx_files s3l$k "StateCompact=CF; NodeList=node01; BatchHost=$h; STDOUT=\\{run}/wd/out-%N.log; STDERR=\\{run}/wd/out-%N.log")" -- log --no-follow 500
+		need "AC10 [$k] S3 CF in sq log: has not started yet" eval 'rc_is 1 && err_lines_are "sq log: job 500 has not started yet"'
+		d=$(job_fx_both s4$k "JobID=800; $CJ; NodeList=fb2-bioinf,fb2-bioinf-0; BatchHost=$h; StartTime=\\{epoch-6m}; EndTime=\\{epoch-5m}; TimeUsed=1:00; TimeLeft=59:00; STDOUT=/w/out-%N.log; STDERR=/w/out-%N.log" \
+			'JobID=800; UID=1041; User=fsill; State=CANCELLED by 1041; AllocCPUS=2; ElapsedRaw=60; Start=\{epoch-6m}; End=\{epoch-5m}; NodeList=fb2-bioinf,fb2-bioinf-0'); why_run "$d" -- --no-color job 800
+		need "AC10 [$k] S4 CA after CF with two nodes: squeue does not say which one, never got none" eval 'rc_is 0 && files_lines | grep -qxF "            ↳ %N names its node; squeue does not say which one" && lacks "got none"'
+		sq_run "$(log_fx_files s4l$k "StateCompact=CA; NodeList=node[01-02]; BatchHost=$h; STDOUT=\\{run}/wd/out-%N.log; STDERR=\\{run}/wd/out-%N.log")" -- log --no-follow 500
+		need "AC10 [$k] S4 two nodes in sq log: it ran, squeue does not say on which node" eval 'rc_is 1 && err_lines_are "sq log: job 500 ran, but squeue does not name its node, so %N cannot be filled"'
+		d=$(job_fx_both rl$k "JobID=800; StateCompact=R; NodeList=fb2-bioinf,fb2-bioinf-0; BatchHost=$h; EndTime=\\{epoch+14m30s}; STDOUT=/w/out-%N.log; STDERR=/w/out-%N.log" 'JobID=800; State=RUNNING; End=Unknown; ElapsedRaw=1800; NodeList=fb2-bioinf,fb2-bioinf-0'); why_run "$d" -- --no-color job 800
+		need "AC10 [$k] R with two nodes, its host lost: squeue does not say which one" eval 'rc_is 0 && files_lines | grep -qxF "            ↳ %N names its node; squeue does not say which one"'
+		sq_run "$(log_fx_files r1$k "StateCompact=R; NodeList=node01,node02; BatchHost=$h; STDOUT=\\{run}/wd/out-%N.log; STDERR=\\{run}/wd/out-%N.log" 'create wd/out-%N.log NOT THE JOB\n')" BOUND=40 -- log 500
+		need "AC10 [$k] R1 R with two nodes and no host, followed, a file at the literal path: refused at once, not tailed" eval 'rc_is 1 && [ ! -s "$OUT" ] && err_lines_are "sq log: job 500 runs, but squeue does not name its node, so %N cannot be filled"'
+	done
+	# AC12 controls: a host, and the default pattern
+	d=$(job_fx_both c6 "JobID=800; StateCompact=R; NodeList=fb2-bioinf; EndTime=\\{epoch+14m30s}; STDOUT=/w/out-%N.log; STDERR=/w/out-%N.log" 'JobID=800; State=RUNNING; End=Unknown; ElapsedRaw=1800'); why_run "$d" -- --no-color job 800
+	need "AC12 a host: %N is its short name, no note" eval 'files_lines | grep -qxF "  stdout    /w/out-fb2-bioinf.log" && [ -z "$(files_lines | grep "↳")" ]'
+	sq_run "$(log_fx c6l <<<"StateCompact=R; NodeList=node01; STDOUT=/w/out-%N.log; STDERR=/w/out-%N.log")" -- log --no-follow 500
+	need "AC12 a host: runs on its full name" eval 'rc_is 1 && err_lines_are "sq log: /w/out-node01.log was not written yet (job 500 runs on node01.cluster)"'
+	sq_run "$(log_fx c2l <<<"StateCompact=CA; StartTime=1760000000; NodeList=; BatchHost=n/a; STDOUT=/w/slurm-500.out; STDERR=/w/slurm-500.out")" -- log --no-follow 500
+	need "AC12 the default pattern: its path, as before" eval 'rc_is 1 && err_lines_are "sq log: job 500 ended; /w/slurm-500.out was never written"'
+	sq_run "$(log_fx c7l <<<"StateCompact=R; NodeList=node01,node02; BatchHost=n/a")" -- log --no-follow 500
+	need "AC12 R on two nodes without a host, the default path: no (job runs on )" eval 'rc_is 1 && ! grep -q "runs on" "$ERR" && grep -q "was not written yet$" "$ERR"'
+	# AC13 sq help log lists the refusal
+	sq_run "$(log_fx hl <<<"StateCompact=R")" -- log -h
+	need "AC13 sq log -h names the hostless refusal" eval 'rc_is 0 && plain | tr "\n" " " | grep -qF "a path with %N where squeue names no node for the job"'
+}
+c_hostless_one_node() {   # D12, bh-attack-d12 F1-F10 and its L3
+	T_TITLE="a job without BatchHost on one node (NodeList one name, not CG, never resized) has it as its batch host: %N filled in sq job, sq log (runs on it, reads its file, follows it) and the why tail; several nodes, node[01], CG and a resized job are not filled"
+	local h k d
+	local RUNQ='StartTime=\{epoch-30m}; EndTime=\{epoch+30m}; TimeUsed=30:00; TimeLeft=30:00'
+	local RUNA='JobID=800; State=RUNNING; AllocCPUS=2; Start=\{epoch-30m}; End=Unknown; ElapsedRaw=1800'
+	local LP='STDOUT=\{run}/wd/out-%N.log; STDERR=\{run}/wd/out-%N.log'
+	local CJ="UserName=fsill; UserID=1041; StateCompact=CA; Reason=None"
+	for h in n/a ''; do
+		k=${h:-empty}
+		# the fill: one name
+		d=$(job_fx_both f1$k "JobID=800; StateCompact=R; NodeList=fb2-bioinf-0; BatchHost=$h; $RUNQ; STDOUT=/w/out-%N.log; STDERR=/w/out-%N.log" "$RUNA; NodeList=fb2-bioinf-0"); why_run "$d" -- --no-color job 800
+		need "F1 [$k] R one node: %N filled from NodeList, no note" eval 'rc_is 0 && files_lines | grep -qxF "  stdout    /w/out-fb2-bioinf-0.log" && [ -z "$(files_lines | grep "↳")" ]'
+		sq_run "$(log_fx_files f2$k "StateCompact=R; NodeList=node01; BatchHost=$h; $LP")" -- log --no-follow 500
+		need "F2 [$k] sq log R one node, no file: not written yet, runs on the node" eval 'rc_is 1 && err_lines_are "sq log: $(wd out-node01.log) was not written yet (job 500 runs on node01)"'
+		sq_run "$(log_fx_files f3$k "StateCompact=CA; NodeList=node01; BatchHost=$h; $LP" 'create wd/out-node01.log hello from node01\n')" -- log --no-follow 500
+		need "F3 [$k] sq log ended one node, the file there: read" eval 'rc_is 0 && out_is "hello from node01
+"'
+		sq_run "$(log_fx f4$k <<EOS
+@step 1
+StateCompact=PD; Reason=Priority; StartTime=N/A; NodeList=; BatchHost=$h; STDOUT=\\{run}/wd/out-%N.log; STDERR=\\{run}/wd/out-%N.log
+@step 2
+@file create wd/out-node01.log hello from node01\\n
+StateCompact=CD; NodeList=node01; BatchHost=$h; STDOUT=\\{run}/wd/out-%N.log; STDERR=\\{run}/wd/out-%N.log
+EOS
+)" BOUND=40 -- log 500
+		need "F4 [$k] followed PD, then CD on one node without a host: the file, the end" eval 'rc_is 0 && out_is "hello from node01
+" && err_lines_are "sq log: job 500 is pending (Priority); waiting for it to start" "sq log: job 500 ended: COMPLETED (exit code 0:0)"'
+		sq_run "$(log_fx_files f4r$k "StateCompact=R; NodeList=node01; BatchHost=$h; $LP" 'create wd/out-%N.log NOT THE JOB\n' 'create wd/out-node01.log the job\n')" -- log --no-follow 500
+		need "F4r [$k] R one node, files at both names: the filled one read" eval 'rc_is 0 && out_is "the job
+"'
+		d=$(job_fx_both f5$k "JobID=800; StateCompact=CF; Reason=None; NodeList=fb2-bioinf; BatchHost=$h; StartTime=\\{epoch-1m}; EndTime=\\{epoch+59m}; TimeUsed=0:00; TimeLeft=1:00:00; STDOUT=/w/out-%N.log; STDERR=/w/out-%N.log" \
+			'JobID=800; State=RUNNING; AllocCPUS=2; ElapsedRaw=60; Start=\{epoch-1m}; End=Unknown; NodeList=fb2-bioinf'); why_run "$d" -- --no-color job 800
+		need "F5 [$k] CF one node: filled (pick_batch_host can pick only it), no note" eval 'rc_is 0 && files_lines | grep -qxF "  stdout    /w/out-fb2-bioinf.log" && [ -z "$(files_lines | grep "↳")" ]'
+		# not filled: node[01], CG, a resized job (several nodes: hostless_paths AC10)
+		sq_run "$(log_fx_files br$k "StateCompact=CA; NodeList=node[01]; BatchHost=$h; $LP" 'create wd/out-node01.log hello\n')" -- log --no-follow 500
+		need "F7 [$k] node[01] (squeue prints none such): not filled" eval 'rc_is 1 && err_lines_are "sq log: job 500 ran, but squeue does not name its node, so %N cannot be filled"'
+		d=$(job_fx_both cg$k "JobID=800; StateCompact=CG; Reason=None; NodeList=fb2-bioinf-0; BatchHost=$h; StartTime=\\{epoch-6m}; EndTime=\\{epoch-1s}; TimeUsed=6:00; TimeLeft=54:00; STDOUT=/w/out-%N.log; STDERR=/w/out-%N.log" \
+			'JobID=800; State=COMPLETED; AllocCPUS=4; ElapsedRaw=360; Start=\{epoch-6m}; End=\{epoch-1s}; NodeList=fb2-bioinf,fb2-bioinf-0'); why_run "$d" -- --no-color job 800
+		need "F8 [$k] CG one node left (node_bitmap_cg): not filled" eval 'rc_is 0 && files_lines | grep -qxF "  stdout    /w/out-%N.log"'
+		sq_run "$(log_fx_files cgl$k "StateCompact=CG; NodeList=node02; BatchHost=$h; $LP" 'create wd/out-node02.log NOT THE JOB\n')" -- log --no-follow 500
+		need "F8 [$k] CG one node left in sq log: refused, the other node's file not read" eval 'rc_is 1 && [ ! -s "$OUT" ] && err_lines_are "sq log: job 500 runs, but squeue does not name its node, so %N cannot be filled"'
+		# L3: ResizeTime other than N/A, a job once resized, whose NodeList a shrink
+		# rewrote; 23.11.4 prints its time through _print_secs times 60, past
+		# YEAR_SECONDS, so INVALID (print.c:2049-2057, 359-370)
+		d=$(job_fx_both rz$k "JobID=800; StateCompact=R; NodeList=fb2-bioinf-0; BatchHost=$h; ResizeTime=INVALID; $RUNQ; STDOUT=/w/out-%N.log; STDERR=/w/out-%N.log" "$RUNA; NodeList=fb2-bioinf-0"); why_run "$d" -- --no-color job 800
+		need "L3 [$k] R one node, resized: not filled, squeue does not say which one" eval 'rc_is 0 && files_lines | grep -qxF "  stdout    /w/out-%N.log" && files_lines | grep -qxF "            ↳ %N names its node; squeue does not say which one"'
+		sq_run "$(log_fx_files rzl$k "StateCompact=R; NodeList=node01; BatchHost=$h; ResizeTime=INVALID; $LP" 'create wd/out-node01.log NOT THE JOB\n')" -- log --no-follow 500
+		need "L3 [$k] R one node, resized, in sq log: refused, the file at the node's name not read" eval 'rc_is 1 && [ ! -s "$OUT" ] && err_lines_are "sq log: job 500 runs, but squeue does not name its node, so %N cannot be filled"'
+		# the why tail reads the filled path
+		d=$(job_fx_both f10$k "JobID=800; UserName=fsill; UserID=1041; StateCompact=F; Reason=NonZeroExitCode; exit_code=1:0; NodeList=fb2-bioinf; BatchHost=$h; StartTime=\\{epoch-6m}; EndTime=\\{epoch-5m}; TimeUsed=1:00; TimeLeft=59:00; WorkDir=\\{run}/w; STDOUT=\\{run}/w/out-%N.log; STDERR=\\{run}/w/out-%N.log" \
+			'JobID=800; UID=1041; User=fsill; State=FAILED; ExitCode=1:0; AllocCPUS=2; ElapsedRaw=60; Start=\{epoch-6m}; End=\{epoch-5m}; NodeList=fb2-bioinf' 'create w/out-fb2-bioinf.log oops: boom\n' 'touch w/out-fb2-bioinf.log \{now-5m}')
+		why_run "$d" -- --no-color job 800
+		need "F10 [$k] F one node: the why tail reads the filled file" eval 'rc_is 0 && why_lines | grep -qxF "  its output ends with:" && why_lines | grep -qF "oops: boom"'
+	done
+}
+
 # ============================================================================
 cases=(
 	empty mixed array_fold fold_split drain_reason hostile_names trailing_junk
@@ -14738,7 +14995,7 @@ cases=(
 	jobmem_screens jobmem_gates jobmem_throttle jobmem_outcomes jobmem_forms jobmem_compact_arrays
 	jobmem_lists round_late round_one round_detached round_bound round_writes round_classes round_age round_rotate round_none round_refresh round_screens memalloc_screens memalloc_call memalloc_fail memalloc_fold memalloc_narrow memalloc_floor_M
 	bang_totals bang_cluster bang_digest bang_alloc_fail bang_unmeasured bang_never_answered bang_oom_same bang_totline
-	sub_dispatch sub_stray log_follow log_now log_not_regular log_syntax log_paths log_not_utf8 log_stream
+	sub_dispatch sub_stray log_follow log_now log_not_regular log_syntax log_paths log_not_utf8 log_stream hostless_paths hostless_one_node
 	job_screens job_contract job_select job_branches job_own job_notes job_pss job_sources
 	why_screens why_clock_step why_calls why_tail why_tail_file why_not_utf8 why_ctl_o job_passes why_tail_hung clock_frozen clock_fail_read clock_inventory clock_at why_forged why_nodes_json why_nodes_figures why_pending why_dep
 	client_env nodes_none array_one_count array_over_counts array_why_norows array_other_states array_unread_record array_task_once special_exit held_form rd_two_forms why_queue_states why_ahead why_own_record rh_released no_utf8_cuts array_id_whole failed_oom_mark forgot_rc_one stderr_bounded_reads no_unset_args est_wait_rules why_parent why_parent_hang why_parent_bound why_parent_garbled why_parent_array why_parent_own job_width_docs dash_sinfo_env
