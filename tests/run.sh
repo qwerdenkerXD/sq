@@ -6433,6 +6433,17 @@ c_bang_totals() {   # BANG AC9, AC14
 	d=$(bang_fx jobmem squeue-alloc "$(grep -v '^JobID=11898;' "$fixtures/jobmem/squeue-alloc")")
 	bang_held "$cache"; mem_run "$d" XDG_CACHE_HOME="$cache" SQ_WIDTH=110 -- --full --color
 	need "11898 not in the allocation call, in the mirror call: ?/32G, not measured" eval 'rc_is 0 && [ "$(mem_of 11898)" = "?/32G" ] && row_has 11898 "$ESC[2m?$ESC[0m/32G"'
+	# C21: the allocation call failing alone, the mirror call without 11895's total
+	d=$(bang_fx jobmem squeue-alloc "$bang_failq" squeue-tres "$(sed 's/^\(JobID=11895; tres_alloc=cpu=16\),mem=100G/\1/' "$fixtures/jobmem/squeue-tres")")
+	bang_held "$cache"; mem_run "$d" XDG_CACHE_HOME="$cache" SQ_WIDTH=110 -- --full --color
+	need "the allocation call failing alone, 11895 without a total in the mirror call (C21): its held reading against ?, 83/?G, ? dim; no line (got $(mem_of 11895))" eval '
+		rc_is 0 && [ "$(mem_of 11895)" = "83/?G" ] && row_has 11895 "  83/$ESC[2m?$ESC[0mG" && [ "$(totline_n)" = 0 ]'
+	# G3 in a folded own group: both calls failing, held readings for 6000's tasks 6001 (1G) and 6002 (3.8G, 90 s old)
+	d=$(bang_fx jobmem-arrays squeue-alloc "$bang_failq" squeue-tres "$bang_failq")
+	rm -rf "$cache"; snap_put "$cache" 5 "6001 ok $GiB 10" "6002 ok 4080218931 90" "6000 ok 0 -" "6101 ok $GiB 10"
+	mem_run "$d" XDG_CACHE_HOME="$cache" SQ_WIDTH=110 -- --full --color
+	need "jobmem-arrays, both calls failing: folded 6000 sums its tasks' held readings against ?, ~4.8/?G; 6100 1/?G, 6200 ? (got $(mem_of "6000_[0-2]") $(mem_of "6100_[0-1]") $(mem_of "6200_[0-1]"))" eval '
+		rc_is 0 && [ "$(mem_of "6000_[0-2]") $(mem_of "6100_[0-1]") $(mem_of "6200_[0-1]")" = "~4.8/?G 1/?G ?" ]'
 	# folded rows, brackets, --mem=0 (memalloc): the totals failing alone, and both
 	d=$(bang_fx memalloc squeue-tres "$bang_failq" squeue-alloc "$bang_failq")
 	for f in "$fixtures/memalloc-tresfail:the totals failing" "$d:both failing"; do
