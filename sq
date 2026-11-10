@@ -1776,7 +1776,8 @@ log_refuse_cluster() {
 # calls (-O reads Field:suffix as size 0, the field whole), and the time and
 # bitstring formats pinned
 log_fields="JobID ArrayJobID ArrayTaskID HetJobID HetJobOffset StateCompact RestartCnt
-	BatchFlag BatchHost WorkDir STDOUT STDERR UserName Name StartTime Reason exit_code NodeList"
+	BatchFlag BatchHost WorkDir STDOUT STDERR UserName Name StartTime Reason exit_code NodeList
+	ResizeTime"
 log_ask() {   # log_ask ID HOW JOB [TASK]: ask about ID, the record HOW names into log_*
 	SLURM_TIME_FORMAT=%s SLURM_BITSTR_LEN=0 SQUEUE_FORMAT2=$log_fmt \
 		collect -w facts squeue -h --jobs="$1" -t all
@@ -1806,7 +1807,7 @@ log_ask() {   # log_ask ID HOW JOB [TASK]: ask about ID, the record HOW names in
 # A job's output paths, from the raw -o/-e patterns squeue prints, the way its
 # slurmstepd computes them: gawk functions over R[record, squeue -O field
 # name] (JobID ArrayJobID ArrayTaskID BatchHost NodeList StateCompact
-# UserName Name WorkDir STDOUT STDERR), shared by sq log and sq job
+# ResizeTime UserName Name WorkDir STDOUT STDERR), shared by sq log and sq job
 fname_awk='
 function onetask(r) { return R[r, "ArrayTaskID"] ~ /^[0-9]+$/ }   # one task, numbered
 # slurmstepd, src/slurmd/common/fname.c (23.11.4): remove_path_slashes()
@@ -1829,12 +1830,14 @@ function pad(v, wid) { return wid ? sprintf("%0" wid "d", v) : v }
 # name, no "[" or ",") has that node as its batch host, as the batch host is
 # one of the nodes of the job (not on front-end builds; bioserver is not
 # one); a CF job too, as pick_batch_host can pick only it.  Not in CG, where
-# NodeList holds only the nodes still completing (job_mgr.c:10907-10918).
-# batch_host(r): the name, "" for none; batch_short(r): its first label, as
-# %N and the notes print it
+# NodeList holds only the nodes still completing (job_mgr.c:10907-10918),
+# nor for a job ever resized (ResizeTime other than N/A, print.c:2049-2057),
+# as a shrink rewrites NodeList and need not keep a lost host
+# (job_mgr.c:4365-4374).  batch_host(r): the name, "" for none;
+# batch_short(r): its first label, as %N and the notes print it
 function one_node(r,   n) {
 	n = R[r, "NodeList"]
-	return (n != "" && n !~ /[[,]/ && R[r, "StateCompact"] != "CG") ? n : ""
+	return (n != "" && n !~ /[[,]/ && R[r, "StateCompact"] != "CG" && R[r, "ResizeTime"] == "N/A") ? n : ""
 }
 function batch_host(r,   h) { h = R[r, "BatchHost"]; if (h == "n/a" || h == "") h = one_node(r); return h }
 function batch_short(r,   h) { h = batch_host(r); sub(/[.].*/, "", h); return h }
