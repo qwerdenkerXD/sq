@@ -4441,7 +4441,7 @@ c_compact_prompt_row() {
 	need "--full on a 20-row pty: what a pipe prints with --full (tries: $PAIR_RUNS)" test "$PAIR_SAME" = 1
 }
 c_display_docs() {
-	T_TITLE="DISPLAY-v4's docs, now the help's: sq -h's --reserve row, sq help modes its prompt row and the ssh -qt note (G1 AC5); sq help nodes: CR_CORE's memory in use as █, the dim line naming an unusable figure but FreeMem and CPUsLoad N/A, the summary's ! and ?, its fault states kept longest (E AC7)"
+	T_TITLE="DISPLAY-v4's docs, now the help's: sq -h's --reserve row, sq help modes its prompt row and the ssh -qt note (G1 AC5); sq help nodes: CR_CORE's memory in use as █, the dim line naming an unusable figure but FreeMem and CPUsLoad N/A, the summary's dim ?, its fault states kept longest (E AC7)"
 	sq_run empty -- -h
 	need "sq -h: the --reserve row" eval 'rc_is 0 && plain | grep -qE "^  --reserve <N> +COMPACT leaves N lines of the screen unused$"'
 	sq_run empty -- help modes
@@ -4887,7 +4887,7 @@ digest_check() {
 }
 digest_at() { gawk -F'\t' -v w="$2" '$1 == w { sub(/^ +/, "", $2); print $2 }' "$1"; }   # digest_at FILE W
 c_digest_fit() {   # DISPLAY-v4 E AC 1
-	T_TITLE="E1 with WHOLE's H3: the COMPACT digest at every width 21..120 fits the screen by whole parts, the fault states (a red-bar word or a * suffix, not ~ ^ \$ @) kept longest, one state outlasting the figures, then the CPU figure, then memory, then the short names of sinfo, the states in sinfo order, a cut list ending in a … of its own; the pins; ! red and alone in colour; the ! and ? cases"
+	T_TITLE="E1 with WHOLE's H3: the COMPACT digest at every width 21..120 fits the screen by whole parts, the fault states (a red-bar word or a * suffix, not ~ ^ \$ @) kept longest, one state outlasting the figures, then the CPU figure, then memory, then the short names of sinfo, the states in sinfo order, a cut list ending in a … of its own; the pins; in colour only the ? of an unknown total marked, dim, a state's own ! no mark; a total known, unknown (?), and none under CR_CORE"
 	local fx pids=() bad pin got want
 	local swept="big40 scfail scfail-downlast membar-busy noacct bars-busy bars-down wide-text big40faults"
 	for fx in $swept; do digest_series "$fx" "$T_DIR/dig-$fx" & pids+=($!); done
@@ -7754,7 +7754,7 @@ JobID=11880; tres_alloc=cpu=1,mem=1G,node=1,billing=1")
 		[ "$(mem_of 11880)" = 100G ] && [ "$(mem_of 11926)" = 0.9G ] && [ "$(mem_of 11947)" = 7.6G ]'
 }
 c_memalloc_fold() {
-	T_TITLE="folded rows show the sum: a folded group of its tasks, a pending bracket ×N its per-task request times N (a throttle does not reduce it), the same with and without -r; a task without a total leaves the group %m; own groups keep used/alloc"
+	T_TITLE="folded rows show the sum: a folded group of its tasks, a pending bracket ×N its per-task request times N (a throttle does not reduce it), the same with and without -r; a running task without a total leaves its group ? alone; own groups keep used/alloc"
 	local d cells
 	mem_run memalloc SQSTUB_UID=4242 SQ_WIDTH=110 -- --color --full
 	need "nobody: rc 0, hal's running ×4 60.9G (4 x 15600M), the pending ×16 bracket 121.8G (16 x 7800M, not 4), fsill's fastqc ×3 12G" eval '
@@ -11467,7 +11467,7 @@ c_opts_sort() {   # AC8
 	o_refused "--sort needs a sort key list without blanks; e.g. sq --sort -i" -- --sort='a b'
 }
 c_opts_rd7_flags() {   # AC9
-	T_TITLE="-a, --all, --hide, SQUEUE_ALL keep sacct as without them; --local and --federation reach sacct; MEM %m under --federation"
+	T_TITLE="-a, --all, --hide, SQUEUE_ALL keep sacct as without them; --local and --federation reach sacct; under --federation no allocation, mirror or sstat call"
 	local f
 	for f in --all -a --hide SQUEUE_ALL=1; do
 		case $f in -*) orun empty -- "$f" ;; *) orun empty "$f" -- ;; esac
@@ -11481,7 +11481,7 @@ c_opts_rd7_flags() {   # AC9
 		case $f in -*) orun empty -- "$f" ;; *) orun empty "$f" -- ;; esac
 		need "$f: S holds --federation, last 2h" eval 'rc_is 0 && calls_are 1 1 0 1 && s_is -a --federation && has "recently finished · last 2h"'
 		case $f in -*) mem_run jobmem SQ_WIDTH=110 -- --color "$f" ;; *) mem_run jobmem SQ_WIDTH=110 "$f" -- --color ;; esac
-		need "$f, jobmem as fsill: MEM %m, no allocation, mirror or sstat call, S with --federation" eval '
+		need "$f, jobmem as fsill: no allocation, mirror or sstat call, S with --federation" eval '
 			rc_is 0 && [ "$(calls alloc)$(calls mirror)$(calls sstat)" = 000 ] && s_is -a --federation'
 	done
 	orun empty -- --local --federation --array
@@ -11762,7 +11762,7 @@ c_opts_fallback_source() {   # AC22
 		eval 'rc_is 0 && has "finished jobs unavailable · sq does not translate -n for sacct"'
 }
 c_opts_mem() {   # AC23
-	T_TITLE="a cluster selection from any source keeps MEM at %m: SQUEUE_FEDERATION, SQUEUE_SIBLING, SLURM_CLUSTERS, -M"
+	T_TITLE="a cluster selection from any source makes no allocation, mirror or sstat call: SQUEUE_FEDERATION, SQUEUE_SIBLING, SLURM_CLUSTERS, -M"
 	local f
 	for f in SQUEUE_FEDERATION= SQUEUE_SIBLING=1 SLURM_CLUSTERS=c1; do
 		mem_run jobmem SQ_WIDTH=110 "$f" -- --color
