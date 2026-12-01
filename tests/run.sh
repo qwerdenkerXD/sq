@@ -10870,11 +10870,15 @@ c_why_rd_held() {
 	need "a pending RD task: the same line, by its task id" why_has "  needs action: its reservation was deleted, so Slurm held it; it can start once you release it: scontrol release 11950_1"
 	job_run star-rd-run-11963 COLUMNS=200 -- --no-color job 11950_1
 	need "an RD with nodes: the running layout, no why section" eval 'rc_is 0 && has "  state     RESV_DEL_HOLD on fb2-bioinf (LocalQ)" && why_lacks_section'
-	# W6: sq help why no longer promises a command for every hold
+	# W6: sq help why no longer promises a command for every hold; WHY2 fix 2,
+	# G1: it promises one where release_hint gives it, on your own job when its
+	# owner may release the hold, so not on an admin's own JobHeldAdmin or RH
 	help_run -- help why --no-color
-	need "sq help why: who can release a hold, the command on a hold of your own you may release" eval '
-		rc_is 0 && joined | grep -qF "who can release a hold (and the command, on a hold of your own you may release)" &&
-		! joined | grep -qF "the command that releases a hold" && ! joined | grep -qF "when you can"'
+	need "sq help why: who can release a hold, the command on your own job when its owner may release the hold" eval '
+		rc_is 0 && joined | grep -qF "who can release a hold (and the command, on your own job when its owner may release the hold)" &&
+		! joined | grep -qF "the command that releases a hold" && ! joined | grep -qF "when you can" && ! joined | grep -qF "on a hold of your own"'
+	need "... and on your own JobHeldAdmin, which its owner may not release, no command" pend_why "Reason=JobHeldAdmin UserID=1041" \
+		"waits for an admin: an admin held it; only an admin can release it"
 }
 # AB2: squeue -t compares a base with the whole state and a flag by its bit
 # (print.c:2960-2968).  The stub answers squeue-queue to this list alone, so

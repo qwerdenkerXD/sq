@@ -5329,7 +5329,7 @@ help_screen_why() { cat <<'HELP_SCREEN_EOF'
 > of a dependency and their state now, a job waiting for resources against
 > what each node it may use has free and the running jobs that must end
 > first, the jobs ahead of it in the queue, who can release a hold (and the
-> command, on a hold of your own you may release).
+> command, on your own job when its owner may release the hold).
 
 = An ended job that did not complete:
 > Its exit in plain words (and what sacct cannot tell apart, such as exit 4
