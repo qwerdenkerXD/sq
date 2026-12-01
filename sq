@@ -5319,7 +5319,8 @@ help_screen_why() { cat <<'HELP_SCREEN_EOF'
 > red, [[31|can never start]] and [[31|will never start]].  With the detail: the parents
 > of a dependency and their state now, a job waiting for resources against
 > what each node it may use has free and the running jobs that must end
-> first, the jobs ahead of it in the queue, the command that releases a hold.
+> first, the jobs ahead of it in the queue, who can release a hold (and the
+> command, when you can).
 
 = An ended job that did not complete:
 > Its exit in plain words (and what sacct cannot tell apart, such as exit 4
