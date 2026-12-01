@@ -2855,7 +2855,7 @@ fallback_t_all_last() {   # the fallback call's arguments end in "-t all"
 }
 # ---- the finished block's question: the jobs that ended in the window -------
 c_fin_noneligible() {
-	T_TITLE="finished: every job that ended in the window, the ones cancelled or past their deadline without an eligible time too (held, dependency, throttled remainder, --begin ahead); one sacct call, -s with the 10 final states; a running job's row not asked for"
+	T_TITLE="finished: every job that ended in the window, the ones cancelled or past their deadline without an eligible time too (held, dependency, throttled remainder, --begin ahead); one sacct call, -s with the 10 final states; a running job's row not asked for; a cancelled remainder is one of its array's two groups in the cap"
 	local m
 	for m in "" --compact; do
 		sq_run fin-noneligible -- $m
@@ -2874,6 +2874,10 @@ c_fin_noneligible() {
 	need "COMPACT at 12 lines: the one line names the newest failure, 13262 DEADLINE" eval 'rc_is 0 && has "recently finished: 13262 late DEADLINE 1"'
 	sq_run fin-noneligible -- -j 13254
 	need "-j 13254: sacct got -j 13254 beside the same -s list" eval 'rc_is 0 && argv_has sacct -n -s CD,CA,F,TO,NF,PR,BF,DL,OOM,RV -S now-2hours -E now -a -j 13254'
+	sq_run fin-cap SQ_RECENT_MAX=3 --
+	need "SQ_RECENT_MAX=3: the bracket 13258_[4-9%2] is one of its array's two groups, so the older FAILED 13254 keeps a row and 13258_[1-2] waits in +2 more" eval '
+		rc_is 0 && err_empty && rows recent | grep -qE "^ +13258_\[4-9%2\] ×6 +sweep +CANCELLED " && rows recent | grep -qE "^ +13258_3 +sweep " &&
+		rows recent | grep -qE "^ +13254 +other +FAILED " && ! rows recent | grep -qF "13258_[1-2]" && has "+2 more"'
 }
 c_fin_requeued() {
 	T_TITLE="finished: a job requeued after a node failure shows that attempt, NODE_FAIL, while the queue shows it running again"

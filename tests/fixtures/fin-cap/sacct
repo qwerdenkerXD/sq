@@ -1,0 +1,10 @@
+# A throttled array whose remainder was cancelled beside its tasks that ran,
+# and an older FAILED job: the bracket counts against its array's two
+# groups of the cap, so with SQ_RECENT_MAX=3 the FAILED job keeps a row
+@include ../_common/sacct-defaults
+@defaults User=fsill
+JobID=13254; JobName=other; State=FAILED; ExitCode=1:0; End=\{now-38m30s}; Elapsed=00:01:00
+JobID=13258_1; JobName=sweep; End=\{now-36m30s}
+JobID=13258_2; JobName=sweep; End=\{now-36m30s}
+JobID=13258_3; JobName=sweep; State=CANCELLED by 1041; ExitCode=0:15; End=\{now-35m30s}; Elapsed=00:04:00
+JobID=13258_[4-9%2]; JobName=sweep; State=CANCELLED by 1041; Elapsed=00:00:00; End=\{now-35m30s}; NodeList=None assigned

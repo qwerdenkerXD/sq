@@ -1,0 +1,2 @@
+@include ../_common/squeue-defaults
+i=14200; j=train; u=fsill; A=14200; tres_alloc=cpu=1,mem=4G,node=1

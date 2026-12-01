@@ -7554,9 +7554,12 @@ ENDFILE   {                     # unreadable (our format never took effect, e.g.
     dsec[s] = dur(F[5])                   # the raw HH:MM:SS is never displayed
     dend[s] = ep; dname[s] = F[8]
     # accounting has no Array* field at all, so base and task come from the
-    # JobID; a bracketed id (10401_[0-9]) names no single task and never folds
-    if (match(F[1], /^(.+)_([0-9]+)$/, smm)) { daj[s] = smm[1]; dat[s] = smm[2] }
-    else                                     { daj[s] = F[1];   dat[s] = "" }
+    # JobID; a bracketed id (10401_[0-9]) names no single task and never folds,
+    # but its base is that of its array, so it counts against the two groups
+    # an array gets in the cap below, as the squeue fallback (ArrayJobID) does
+    if (match(F[1], /^(.+)_([0-9]+)$/, smm))  { daj[s] = smm[1]; dat[s] = smm[2] }
+    else if (match(F[1], /^(.+)_\[/, smm))    { daj[s] = smm[1]; dat[s] = "" }
+    else                                      { daj[s] = F[1];   dat[s] = "" }
     dkey[s] = dstate[s] SUBSEP dcxl[s]
     next
   }
