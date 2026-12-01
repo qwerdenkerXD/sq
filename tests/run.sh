@@ -11218,8 +11218,8 @@ c_why_small_truths() {
 					rc_is 0 && state_is "PENDING · $lagged" && why_has "  stuck: squeue does not list it, so its reason is unknown" && ! why_lines | grep -qF "did not answer"' ;;
 			down)    need "acctpd, squeue down: no lag words; its why line says squeue did not answer" eval '
 					rc_is 0 && state_is "PENDING" && lacks "maybe out of date" && why_has "  stuck: squeue did not answer, so its reason is unknown"' ;;
-			garbage) need "acctpd, squeue garbage: no lag words, nor that squeue does not list it" eval '
-					rc_is 0 && state_is "PENDING" && lacks "maybe out of date" && lacks "squeue does not list it"' ;;
+			garbage) need "acctpd, squeue garbage: no lag words, nor that squeue does not list it; its why line says squeue answered what cannot be read" eval '
+					rc_is 0 && state_is "PENDING" && lacks "maybe out of date" && lacks "squeue does not list it" && why_has "  stuck: squeue answered what cannot be read, so its reason is unknown" && lacks "did not answer"' ;;
 		esac
 	done
 	d=$T_DIR/fx-acctpd-forgot

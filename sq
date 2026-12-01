@@ -2819,8 +2819,13 @@ function build_job(   q, r, c, final, pending, never, name, user, unique, state,
     }
   } else {
     kv("files", "work dir", A[r, "WorkDir"])
-    kv("files", "output", (qstat == "none") ? "unknown: Slurm forgets a job's paths about 5 minutes after it ends" \
-                                            : "unknown: squeue did not answer")
+    # why squeue gave no paths: it did not answer, answered what cannot be
+    # read, or answered without the job (Slurm forgot an ended job, or does
+    # not list one accounting still has as unended)
+    kv("files", "output", (qstat == "fail") ? "unknown: squeue did not answer" \
+                        : (qstat == "bad")  ? "unknown: squeue answered what cannot be read" \
+                        : final             ? "unknown: Slurm forgets a job's paths about 5 minutes after it ends" \
+                                            : "unknown: squeue does not list it")
   }
   eff_job(c, q, r)
   print_sections()
@@ -3129,7 +3134,9 @@ function why_requeue_held(c) {
 # admin"; the words only add the detail.  Dependency, Resources, Priority
 # and BadConstraints look further: at the parents, the nodes and the queue
 function why_pending(q, r,   reason, p, m, v) {
-  if (!q) { wl(vword("stuck", squeue_unlisted(q) ? "squeue does not list it, so its reason is unknown" : "squeue did not answer, so its reason is unknown")); return }
+  if (!q) { wl(vword("stuck", squeue_unlisted(q) ? "squeue does not list it, so its reason is unknown" :
+                               qstat == "bad" ? "squeue answered what cannot be read, so its reason is unknown" :
+                               "squeue did not answer, so its reason is unknown")); return }
   reason = R[q, "Reason"]; p = R[q, "Partition"]
   v = pend_kind(reason); v = (v == "own") ? "act" : (v == "fault") ? "admin" : v
   if (reason == "Dependency" || reason == "DependencyNeverSatisfied") why_dep(q, reason)
