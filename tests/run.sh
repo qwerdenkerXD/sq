@@ -11053,12 +11053,24 @@ c_array_unread_record() {
 		rc_is 0 && title_is "▌ 11950  bwa-align · fsill · array of 2: 1 running · 1 pending" &&
 		notes_are "no task has completed yet; pending (Priority)" && why_lacks_section'
 }
+# failed_fx NAME EXIT SED: failed-f10-s9-oom-11837 copied to T_DIR, the exit of
+# its job (sacct's job and batch rows, squeue's row) EXIT, its sacct further
+# edited by SED; prints its dir
+failed_fx() {
+	local d=$T_DIR/fx-$1 f
+	mkdir "$d"; for f in "$jfx"/failed-f10-s9-oom-11837/*; do sed "s#\.\./\.\./_common#$fixtures/_common#" "$f" > "$d/${f##*/}"; done
+	sed -i -E "/^JobID=11837(\.batch)?;/ s/ExitCode=1:0;/ExitCode=$2;/; $3" "$d/sacct"
+	sed -i "s/exit_code=1:0;/exit_code=$2;/" "$d/squeue-all"
+	printf '# no user known\n' > "$d/passwd"   # a canceller's uid asks getent
+	printf '%s' "$d"
+}
+oom_said_once() { [ "$(why_lines | grep -c "ran out of memory")" = 1 ]; }   # the why section names one OOM
 # Z4: 0:125 is no exit 0.  The second field 125 is Slurm's out-of-memory mark
 # (SIG_OOM 253, printed 0:125: slurm_protocol_defs.h), the first is 0 because
 # the status is no exit (WIFEXITED false), and sq reads it as 0/oom: out of
 # memory everywhere else.  A pair with an exit status keeps its exit
 c_failed_oom_mark() {
-	T_TITLE="a FAILED task whose pair is 0:125 (squeue's, or the fold of a FAILED row and a step OUT_OF_MEMORY) ran out of memory in sq job ARRAY's why and in sq job TASK's, never 'exit 0' or 'no exit code'; 1:125 keeps its exit 1, beside a step's signal too, the step's OOM under it"
+	T_TITLE="a FAILED task whose pair is 0:125 (squeue's, or the fold of a FAILED row and a step OUT_OF_MEMORY) ran out of memory in sq job ARRAY's why and in sq job TASK's, never 'exit 0' or 'no exit code'; 1:125 keeps its exit 1, beside a step's signal too, the step's OOM under it, once; so does an exit 2 or 127 (after its note); none under a canceller"
 	local f want
 	# WHY2 W5d: the fold's OOM no longer hides the 15 the job's row recorded;
 	# both are said, the step that ran out of memory named
@@ -11074,8 +11086,8 @@ c_failed_oom_mark() {
 	for f in failed-f015-oom failed-f0125; do
 		job_run $f-11837 COLUMNS=120 -- --no-color job 11837
 		want="  it ran out of memory"; [ $f = failed-f0125 ] || want=$(printf '%s\n' "  killed by signal 15 (SIGTERM, asked to terminate)" "  step 0 ran out of memory")
-		need "$f: a plain job's state 0/oom, its why lines ran out of memory" eval '
-			rc_is 0 && state_is "FAILED · exit 0/oom: out of memory" && [ "$(why_lines | head -n $(wc -l <<< "$want"))" = "$want" ] && lacks "neither the job nor a step"'
+		need "$f: a plain job's state 0/oom, its why lines ran out of memory, once (WHY2 fix 2, G3)" eval '
+			rc_is 0 && state_is "FAILED · exit 0/oom: out of memory" && [ "$(why_lines | head -n $(wc -l <<< "$want"))" = "$want" ] && lacks "neither the job nor a step" && oom_said_once'
 	done
 	# W5d: a SIGSEGV the job's row recorded beside a step's OOM: both, the step
 	# named; an extern step's OOM beside a SIGKILL: the same, by stepname
@@ -11084,8 +11096,8 @@ c_failed_oom_mark() {
 		rc_is 0 && state_is "FAILED · exit 0/oom: out of memory" &&
 		[ "$(why_lines | head -n 2)" = "$(printf "%s\n" "  killed by signal 11 (SIGSEGV, invalid memory access, a segmentation fault)" "  step 0 ran out of memory")" ]'
 	job_run failed-f09-extoom-11837 COLUMNS=120 -- --no-color job 11837
-	need "failed-f09-extoom: the SIGKILL kept, the extern step named" eval '
-		rc_is 0 && [ "$(why_lines | head -n 2)" = "$(printf "%s\n" "  killed by signal 9 (SIGKILL, killed outright)" "  extern ran out of memory")" ]'
+	need "failed-f09-extoom: the SIGKILL kept, the extern step named, once" eval '
+		rc_is 0 && [ "$(why_lines | head -n 2)" = "$(printf "%s\n" "  killed by signal 9 (SIGKILL, killed outright)" "  extern ran out of memory")" ] && oom_said_once'
 	# WHY2 fix 1, F5: of two OOM steps the first is named; a signal a step's
 	# row recorded (the batch script's), the job's row the OOM
 	job_run failed-f015-2oom-11837 COLUMNS=120 -- --no-color job 11837
@@ -11101,6 +11113,22 @@ c_failed_oom_mark() {
 	need "failed-f10-s9-oom (1:0, step 0 0:9, step 1 0:125): its exit 1, no signal, step 1's OOM under it (F2)" eval '
 		rc_is 0 && state_is "FAILED · exit 1/oom: out of memory" && lacks "killed by" &&
 		[ "$(why_lines | head -n 2)" = "$(printf "%s\n" "  exit 1: the program reported an error itself; its output should say which" "  step 1 ran out of memory")" ]'
+	# WHY2 fix 2, G3: F1's gate at an exit other than 1, F2's line under one,
+	# and none under a canceller (W5d)
+	job_run "$(failed_fx f20-s9-oom 2:0 '')" COLUMNS=120 -- --no-color job 11837
+	need "f20-s9-oom (2:0, step 0 0:9, step 1 0:125): its exit 2, no signal, step 1's OOM under it, once" eval '
+		rc_is 0 && lacks "killed by" && oom_said_once &&
+		[ "$(why_lines | head -n 2)" = "$(printf "%s\n" "  exit 2: often a usage error (a wrong option or argument) or a shell syntax error" "  step 1 ran out of memory")" ]'
+	local d
+	d=$(failed_fx f1270-oom-acct 127:0 '/^JobID=11837\.0;/d')
+	printf '@stderr slurm_load_jobs error: Invalid job id specified\n@exit 1\n' > "$d/squeue-all"
+	job_run "$d" COLUMNS=120 -- --no-color job 11837
+	need "f1270-oom-acct (127:0, step 1 0:125, accounting only): the exit, its note, then step 1's OOM" eval '
+		rc_is 0 && oom_said_once && [ "$(why_lines | head -n 3)" = "$(printf "%s\n" "  exit 127: a command was not found (a typo, a module not loaded, or not on PATH)" \
+			"  ↳ or exit 255, the program'"'"'s own code (exit(-1) is 255): sacct prints an exit above 128 less 128, so it cannot tell the two apart" "  step 1 ran out of memory")" ]'
+	job_run "$(failed_fx f10-cxl-oom 1:0 '/^JobID=11837\.0;/ s/State=FAILED; ExitCode=0:9;/State=CANCELLED by 1029; ExitCode=0:125;/; /^JobID=11837\.1;/d')" COLUMNS=120 -- --no-color job 11837
+	need "f10-cxl-oom (1:0, step 0 cancelled 0:125): the canceller alone, no OOM line under it" eval '
+		rc_is 0 && [ "$(why_lines | head -n 1)" = "  step 0 was cancelled by its owner" ] && ! why_lines | grep -qF "ran out of memory"'
 	# a FAILED 0:125 task joins the OUT_OF_MEMORY group
 	job_run arr-f0125-oom-11950 COLUMNS=200 -- --no-color job 11950
 	need "arr-f0125-oom: one group of two" eval '
@@ -11176,16 +11204,17 @@ c_why_small_truths() {
 	# WHY2 fix 1, F4: the pending form's state line the same, under the same
 	# condition (the review's acctpd)
 	local how
-	for how in forgot down garbage; do
+	for how in forgot listsnone down garbage; do
 		d=$(job_fx acctpd-$how sacct <<<'JobID=900; JobIDRaw=900; UID=1041; User=fsill; State=PENDING; ExitCode=0:0; ElapsedRaw=0; AllocCPUS=0; Submit=\{epoch-3h}; Start=Unknown; End=Unknown; NodeList=None assigned')
 		case $how in
+			listsnone) : > "$d/squeue-all" ;;   # WHY2 fix 2, G3: rc 0, no row
 			down)    printf '%s\n' '@stderr slurm_load_jobs error: Unable to contact slurm controller (connect failure)' '@exit 1' > "$d/squeue-all" ;;
 			garbage) printf '@raw garbage\n' > "$d/squeue-all" ;;
 		esac
 		job_run "$d" COLUMNS=120 -- --no-color job 900
 		# WHY2 fix 2, G2: and its why line says what squeue did
 		case $how in
-			forgot)  need "acctpd: accounting's PENDING, squeue lists none: its state line says so, and its why line" eval '
+			forgot|listsnone) need "acctpd-$how: accounting's PENDING, squeue lists none: its state line says so, and its why line" eval '
 					rc_is 0 && state_is "PENDING · $lagged" && why_has "  stuck: squeue does not list it, so its reason is unknown" && ! why_lines | grep -qF "did not answer"' ;;
 			down)    need "acctpd, squeue down: no lag words; its why line says squeue did not answer" eval '
 					rc_is 0 && state_is "PENDING" && lacks "maybe out of date" && why_has "  stuck: squeue did not answer, so its reason is unknown"' ;;
