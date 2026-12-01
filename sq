@@ -2495,6 +2495,8 @@ function record_holds(x, p, QT, ROW,   T, n, i, m, t, last, step) {
 # the row of squeue's record of several that holds task T, 0 for none
 function record_of(QT, t) { return (("record of " t) in QT) ? QT["record of " t] : 0 }
 function unended_says() { return "maybe out of date: squeue does not list what accounting has not seen end" }
+# squeue answered and does not list the job (row q of its answer, 0 for none)
+function squeue_unlisted(q) { return !q && qstat != "fail" && qstat != "bad" }
 
 # ---- which records: the job's, a task's, or an array's -----------------------
 # sacct (acct_index): job_row[id] its job rows, row_by_unique_id[unique id] the same, step_row[id, k] / nsteps[id] the
@@ -2741,7 +2743,7 @@ function build_job(   q, r, c, final, pending, never, name, user, unique, state,
   state = paint(stcolour(c), stname(c))
   # accounting's state of a job squeue does not list, while squeue answered:
   # maybe out of date, as an array's row says (array_state)
-  unlisted = (!q && qstat != "fail" && qstat != "bad") ? " · " unended_says() : ""
+  unlisted = squeue_unlisted(q) ? " · " unended_says() : ""
   if (pending) {
     reason = q ? R[q, "Reason"] : ""
     if (c == "SE" && q) { exit_of(jid, A, 0, nsteps, step_row, R[q, "exit_code"]); held = held_exit(" · " exit_text(c)) }
@@ -3127,7 +3129,7 @@ function why_requeue_held(c) {
 # admin"; the words only add the detail.  Dependency, Resources, Priority
 # and BadConstraints look further: at the parents, the nodes and the queue
 function why_pending(q, r,   reason, p, m, v) {
-  if (!q) { wl(vword("stuck", "squeue did not answer, so its reason is unknown")); return }
+  if (!q) { wl(vword("stuck", squeue_unlisted(q) ? "squeue does not list it, so its reason is unknown" : "squeue did not answer, so its reason is unknown")); return }
   reason = R[q, "Reason"]; p = R[q, "Partition"]
   v = pend_kind(reason); v = (v == "own") ? "act" : (v == "fault") ? "admin" : v
   if (reason == "Dependency" || reason == "DependencyNeverSatisfied") why_dep(q, reason)

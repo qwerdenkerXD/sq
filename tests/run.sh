@@ -11183,8 +11183,15 @@ c_why_small_truths() {
 			garbage) printf '@raw garbage\n' > "$d/squeue-all" ;;
 		esac
 		job_run "$d" COLUMNS=120 -- --no-color job 900
-		if [ $how = forgot ]; then need "acctpd: accounting's PENDING, squeue lists none: its state line says so" eval 'rc_is 0 && state_is "PENDING · $lagged"'
-		else need "acctpd, squeue $how: no lag words" eval 'rc_is 0 && state_is "PENDING" && lacks "maybe out of date"'; fi
+		# WHY2 fix 2, G2: and its why line says what squeue did
+		case $how in
+			forgot)  need "acctpd: accounting's PENDING, squeue lists none: its state line says so, and its why line" eval '
+					rc_is 0 && state_is "PENDING · $lagged" && why_has "  stuck: squeue does not list it, so its reason is unknown" && ! why_lines | grep -qF "did not answer"' ;;
+			down)    need "acctpd, squeue down: no lag words; its why line says squeue did not answer" eval '
+					rc_is 0 && state_is "PENDING" && lacks "maybe out of date" && why_has "  stuck: squeue did not answer, so its reason is unknown"' ;;
+			garbage) need "acctpd, squeue garbage: no lag words, nor that squeue does not list it" eval '
+					rc_is 0 && state_is "PENDING" && lacks "maybe out of date" && lacks "squeue does not list it"' ;;
+		esac
 	done
 	d=$T_DIR/fx-acctpd-forgot
 	job_run "$d" COLUMNS=120 -- --color job 900
