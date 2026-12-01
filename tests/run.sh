@@ -14724,7 +14724,7 @@ err_lines_are() { err_is "$(printf '%s\n' "$@")"; }   # stderr is exactly these 
 no_na_shown() { ! plain | grep -q 'n/a' && ! grep -q 'n/a' "$ERR"; }
 c_hostless_paths() {   # bh-design AC1-AC13
 	T_TITLE="a %N whose job has no batch host (BatchHost n/a or empty, and NodeList not one node) stays as written and names no file: sq job notes why under its line, sq log refuses it in the words of the record judged, the why section never reads it; %%N, a backslash and a host unchanged"
-	local h k d
+	local h k d st
 	local SPEND='JobID=800; State=PENDING; AllocCPUS=0; AllocTRES=; ElapsedRaw=0; Start=Unknown; End=Unknown; NodeList=None assigned'
 	local SF='JobID=800; UID=1041; User=fsill; State=FAILED; ExitCode=1:0; AllocCPUS=0; AllocTRES=; ElapsedRaw=0; Start=None; End=\{epoch-5m}; NodeList=None assigned'
 	local SCA='JobID=800; UID=1041; User=fsill; State=CANCELLED by 1041; AllocCPUS=0; AllocTRES=; ElapsedRaw=0; Start=None; End=\{epoch-5m}; NodeList=None assigned'
@@ -14893,6 +14893,15 @@ EOS
 		d=$(job_fx_both cgn$k "JobID=800; StateCompact=CG; Reason=None; NodeList=; BatchHost=$h; StartTime=\\{epoch-6m}; EndTime=\\{epoch-1s}; TimeUsed=6:00; TimeLeft=54:00; STDOUT=/w/out-%N.log; STDERR=/w/out-%N.log" \
 			'JobID=800; State=COMPLETED; AllocCPUS=2; ElapsedRaw=360; Start=\{epoch-6m}; End=\{epoch-1s}; NodeList=fb2-bioinf'); why_run "$d" -- --no-color job 800
 		need "LOW-1 [$k] CG with no node left in sq job: squeue names none now, never known once it starts" eval 'rc_is 0 && files_lines_are "  work dir  /w" "  stdout    /w/out-%N.log" "  stderr    into stdout" "            ↳ %N names its node, squeue names none now"'
+		# the BH recheck's LOW-B: sq log on the same CG shape says what squeue shows
+		sq_run "$(log_fx_files cgl$k "StateCompact=CG; NodeList=; BatchHost=$h; StartTime=\\{epoch-6m}; STDOUT=\\{run}/wd/out-%N.log; STDERR=\\{run}/wd/out-%N.log")" -- log --no-follow 500
+		need "LOW-1 [$k] CG with no node left in sq log: has no node in squeue" eval 'rc_is 1 && err_lines_are "sq log: job 500 has no node in squeue, so %N cannot be filled"'
+		# the BH recheck's LOW-A: SE, RD and RF without nodes have not started (pending_form), so known once it starts
+		for st in SE RD RF; do
+			d=$(job_fx_both ns$st$k "JobID=800; StateCompact=$st; Reason=None; $PEND; STDOUT=/w/out-%N.log; STDERR=/w/out-%N.log" "$SPEND")
+			why_run "$d" -- --no-color job 800
+			need "LOW-1 [$k] $st without nodes in sq job: known once it starts, never squeue names none now" eval 'rc_is 0 && files_lines | grep -qE "↳ %N names its node, known once it starts\$" && ! files_lines | grep -qF "squeue names none now"'
+		done
 	done
 	# AC12 controls: a host, and the default pattern
 	d=$(job_fx_both c6 "JobID=800; StateCompact=R; NodeList=fb2-bioinf; EndTime=\\{epoch+14m30s}; STDOUT=/w/out-%N.log; STDERR=/w/out-%N.log" 'JobID=800; State=RUNNING; End=Unknown; ElapsedRaw=1800'); why_run "$d" -- --no-color job 800
@@ -14909,7 +14918,7 @@ EOS
 }
 c_hostless_one_node() {   # D12, bh-attack-d12 F1-F10 and its L3
 	T_TITLE="a job without BatchHost on one node (NodeList one name, not CG, never resized) has it as its batch host: %N filled in sq job, sq log (runs on it, reads its file, follows it) and the why tail; several nodes, node[01], CG and a resized job are not filled"
-	local h k d
+	local h k d st
 	local RUNQ='StartTime=\{epoch-30m}; EndTime=\{epoch+30m}; TimeUsed=30:00; TimeLeft=30:00'
 	local RUNA='JobID=800; State=RUNNING; AllocCPUS=2; Start=\{epoch-30m}; End=Unknown; ElapsedRaw=1800'
 	local LP='STDOUT=\{run}/wd/out-%N.log; STDERR=\{run}/wd/out-%N.log'
