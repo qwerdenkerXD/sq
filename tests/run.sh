@@ -11117,7 +11117,7 @@ c_failed_oom_mark() {
 # out of date, on a plain parent's row and on the job's own state line, as an
 # array's row has since X
 c_why_small_truths() {
-	T_TITLE="a parent's end ahead of sq's clock (squeue's or accounting's) says no age, never 'ended - ago'; accounting's RUNNING of a plain parent squeue does not list, and of the job itself (running or pending), says maybe out of date, in colour too; while squeue answers only"
+	T_TITLE="a parent's end ahead of sq's clock (squeue's or accounting's) says no age, never 'ended - ago', nor does the job's own end or a job ahead submitted ahead of it; accounting's RUNNING of a plain parent squeue does not list, and of the job itself (running or pending), says maybe out of date, in colour too; while squeue answers only"
 	local lagged='maybe out of date: squeue does not list what accounting has not seen end'
 	parent_rows_are ended-ahead '    11950  FAILED · exit 1'
 	parent_rows_are ended-ahead-acct '    11950  FAILED · exit 1'
@@ -11152,6 +11152,23 @@ c_why_small_truths() {
 	need "... in colour: the same words, plain" eval 'rc_is 0 && grep -qF "RUNNING$(printf "\033[0m") on fb2-bioinf-0 (small) · $lagged" "$OUT"'
 	job_run running-own COLUMNS=120 -- --no-color job 11950
 	need "a running job squeue lists: no such words" eval 'rc_is 0 && state_is "RUNNING on fb2-bioinf (LocalQ)" && lacks "maybe out of date"'
+	# WHY2 fix 1, F6: the job's own end ahead of sq's clock: its time, no age
+	local f
+	for f in ended-ahead ended-ahead-acct; do
+		job_run $f-11963 COLUMNS=120 -- --no-color job 11950
+		need "$f: sq job 11950's end ahead of the clock: its time alone" eval '
+			rc_is 0 && plain | grep -qxE "  ended +[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}" && ! plain | grep -qF "(in "'
+	done
+	job_run lag-running-11963 COLUMNS=120 -- --no-color job 11950
+	need "lag-running: an end behind the clock keeps its age" eval 'rc_is 0 && plain | grep -qxE "  ended +[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} \(12m ago\)"'
+	# and a job ahead in the queue submitted ahead of it: no age
+	d=$T_DIR/fx-ahead-submit-ahead
+	mkdir "$d"; for f in "$jfx"/prio-rel-ahead-11964/*; do sed "s#\.\./\.\./_common#$fixtures/_common#" "$f" > "$d/${f##*/}"; done
+	sed -i -E '/^JobID=11960;/ s/SubmitTime=[^;]*/SubmitTime=\\{epoch+120s}; PriorityLong=2/' "$d/squeue-queue"
+	why_run "$d" -- --no-color job 11964
+	need "a job ahead submitted ahead of sq's clock: its row says no age, the others theirs" eval '
+		rc_is 0 && why_lines | grep -qxE " +11960  schroder   64 CPUs    128G  PENDING \(Resources\)" &&
+		why_lines | grep -qE "11965  schroder   64 CPUs    128G  REQUEUE_HOLD \(Priority\), submitted 1h ago$" && ! why_lines | grep -qF -- "- ago"'
 	# WHY2 fix 1, F4: the pending form's state line the same, under the same
 	# condition (the review's acctpd)
 	local how
@@ -11174,7 +11191,7 @@ c_why_small_truths() {
 # WHY2 W7: a job with no node to name on its state line, as squeue packs a CG
 # job's empty node_bitmap_cg while EpilogSlurmctld runs (job_mgr.c:10911-10918)
 c_job_state_nonode() {
-	T_TITLE="sq job's state line names no node where NodeList is empty (COMPLETING (LocalQ), never 'on  (LocalQ)'), in colour too; one with nodes keeps on NODES"
+	T_TITLE="sq job's state line names no node where NodeList is empty (COMPLETING (LocalQ), never 'on  (LocalQ)'), in colour too, nor does a parent's row; one with nodes keeps on NODES"
 	local d
 	d=$(job_fx_both cgnone "JobID=800; StateCompact=CG; Reason=None; NodeList=; BatchHost=n/a; StartTime=\{epoch-6m}; EndTime=\{epoch-1s}; TimeUsed=6:00; TimeLeft=54:00" \
 		'JobID=800; State=COMPLETED; AllocCPUS=2; ElapsedRaw=360; Start=\{epoch-6m}; End=\{epoch-1s}; NodeList=fb2-bioinf')
@@ -11186,6 +11203,15 @@ c_job_state_nonode() {
 		'JobID=800; State=COMPLETED; AllocCPUS=2; ElapsedRaw=360; Start=\{epoch-6m}; End=\{epoch-1s}; NodeList=fb2-bioinf')
 	job_run "$d" -- --no-color job 800
 	need "CG with its node: on fb2-bioinf" eval 'rc_is 0 && state_is "COMPLETING on fb2-bioinf (LocalQ)"'
+	# WHY2 fix 1, F6: a parent's row the same (the review's par-cgnone)
+	d=$T_DIR/fx-par-cgnone
+	mkdir "$d"; for f in "$jfx"/acct-running-11963/*; do sed "s#\.\./\.\./_common#$fixtures/_common#" "$f" > "$d/${f##*/}"; done
+	printf '%s\n' "@include $fixtures/_common/job-defaults" \
+		'JobID=11950; ArrayJobID=11950; StateCompact=CG; exit_code=0:0; UserName=fsill; UserID=1041; Name=bwa-align; Partition=small; NodeList=; NumCPUs=16; TimeUsed=2:01:30; TimeLeft=5:58:30; TimeLimit=8:00:00; SubmitTime=\{epoch-8100s}; StartTime=\{epoch-8010s}; EndTime=\{epoch-5s}; Reason=None; BatchHost=n/a' > "$d/squeue-all.11950"
+	job_run "$d" COLUMNS=120 -- --no-color job 11963
+	need "a CG parent, NodeList empty: its row names no node" eval 'rc_is 0 && [ "$(parent_rows)" = "    11950  COMPLETING · 5h58m left of 8h00m" ]'
+	job_run "$d" COLUMNS=120 -- --color job 11963
+	need "... in colour: the state word, then its time left" eval 'rc_is 0 && grep -qF "COMPLETING$(printf "\033[0m") · 5h58m left" "$OUT" && ! grep -qF " on  " "$OUT"'
 }
 # WHY2 W4: slurmctld sets exit 1 on a job it fails itself before it runs
 # (job_mgr.c:7872, 16123); never_started, the test of the rest of sq job, tells

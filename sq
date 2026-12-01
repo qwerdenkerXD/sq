@@ -2779,7 +2779,8 @@ function build_job(   q, r, c, final, pending, never, name, user, unique, state,
       if (!never) kv("state", "ran", elap(dur(R[q, "TimeUsed"])) " on " R[q, "NodeList"] " (" R[q, "Partition"] ")")
       ended = R[q, "EndTime"]
     }
-    if (isepoch(ended)) kv("state", "ended", when(ended))
+    # an end ahead of sq's clock (Slurm's may be): its time, no age
+    if (isepoch(ended)) kv("state", "ended", ended + 0 <= NOW ? when(ended) : stamp(ended))
   }
   OWNER = user; OWNER_UID = q ? R[q, "UserID"] : A[r, "UID"]
   build_why(c, q, r)
@@ -3251,7 +3252,7 @@ function parent_state(pid, asked, gone,   p, a, c, left) {
       return paint(stcolour(c), stname(c)) parent_exit(pid, c, RP[p, "exit_code"]) (isepoch(RP[p, "EndTime"]) && RP[p, "EndTime"] + 0 <= NOW ? " · ended " ago(NOW - RP[p, "EndTime"]) " ago" : "")
     left = RP[p, "TimeLeft"]
     left = (left == "UNLIMITED") ? "no time limit" : (left == "INVALID") ? "past its time limit" : elap(dur(left)) " left of " elap(dur(RP[p, "TimeLimit"]))
-    return paint(stcolour(c), stname(c)) " on " RP[p, "NodeList"] " · " left
+    return paint(stcolour(c), stname(c)) (RP[p, "NodeList"] != "" ? " on " RP[p, "NodeList"] : "") " · " left   # no node to name: as build_job
   }
   if ((a = acct_row(pid, prow, praw))) {
     c = stcode(AP[a, "State"])
@@ -3400,8 +3401,10 @@ function why_res(q, reason,   rq_c, rq_m, k, i, ahead, AH, p, a, b, t, me, my_id
     }
     for (k = 1; k <= ahead && k <= 3; k++) {
       p = AH[k]; st = RQ[p, "StateCompact"]
-      wl2(sprintf("%-*s  %s %3s CPU%-1s  %6s  %s (%s), submitted %s ago", idw, qjob(p), colpad(RQ[p, "UserName"], -uw), RQ[p, "NumCPUs"], cpus_s(RQ[p, "NumCPUs"]),
-                  memsize(tres_mem(RQ[p, "tres-alloc"]), 0), paint(stcolour(st), stname(st)), RQ[p, "Reason"], ago(NOW - RQ[p, "SubmitTime"])))
+      # a submit time ahead of sq's clock: no age
+      wl2(sprintf("%-*s  %s %3s CPU%-1s  %6s  %s (%s)%s", idw, qjob(p), colpad(RQ[p, "UserName"], -uw), RQ[p, "NumCPUs"], cpus_s(RQ[p, "NumCPUs"]),
+                  memsize(tres_mem(RQ[p, "tres-alloc"]), 0), paint(stcolour(st), stname(st)), RQ[p, "Reason"],
+                  RQ[p, "SubmitTime"] + 0 <= NOW ? ", submitted " ago(NOW - RQ[p, "SubmitTime"]) " ago" : ""))
     }
     if (ahead > 3) wl2("… and " (ahead - 3) " more")
     if (ENVIRON["SQJ_WQUEUESTAT"] != "ok") wn("the jobs ahead are unknown: squeue did not answer")
