@@ -3627,7 +3627,7 @@ c_clock_step() {
 # prints a day, where hours alone ran to 8736h; below 48 h byte for byte as
 # before.  The dashboard shows one only when SQ_SINCE reaches back that far
 c_ago_days() {
-	T_TITLE="the finished block's AGO from 48 h on in days and hours (2d02h, a group's range too), below 48 h as before (47h); on the pinned clock an end after sq's (Slurm's ahead) no negative age but -, in the block and on a parent's row, one this very second 0s"
+	T_TITLE="the finished block's AGO from 48 h on in days and hours (2d02h, a group's range too), below 48 h as before (47h); on the pinned clock an end after sq's (Slurm's ahead) no negative age but - in the block and no age on a parent's row, one this very second 0s"
 	local d=$T_DIR/fx; mkdir -p "$d"
 	printf '@include %s\n' "$fixtures/_common/sinfo-two-idle" > "$d/sinfo"
 	: > "$d/squeue"
@@ -3658,11 +3658,11 @@ EOF
 		rc_is 0 && err_empty && rows recent | grep -qE "^ +704 +ahead +COMPLETED .* 10s$" && rows recent | grep -qE "^ +705 +level +COMPLETED .* 0s$"'
 	sq_run "$d" SQSTUB_SKEW=-30 -- --full
 	need "an end 20 s after sq's clock: AGO -, no negative age, stderr empty" eval 'rc_is 0 && err_empty && rows recent | grep -qE "^ +704 +ahead +COMPLETED .* -$"'
-	# the same clamp on a parent's row: Slurm's clock 15 min ahead, the parent
-	# ended 12 min ago by it: after sq's now (the words, Found by Y, as they are)
+	# on a parent's row: Slurm's clock 15 min ahead, the parent ended 12 min
+	# ago by it: after sq's now, so no age at all (WHY2 W5a: never "ended - ago")
 	job_run bare-task-11963 SQSTUB_SKEW=-900 COLUMNS=120 -- --no-color job 11963
-	need "a parent's end after sq's clock: 'ended - ago', no negative age" eval '
-		rc_is 0 && err_empty && why_has "    11950_3  must complete successfully, which can no longer happen · now FAILED · exit 1 · ended - ago"'
+	need "a parent's end after sq's clock: no ended clause, no negative age" eval '
+		rc_is 0 && err_empty && why_has "    11950_3  must complete successfully, which can no longer happen · now FAILED · exit 1" && ! why_lines | grep -qF "ended - ago"'
 }
 # V15 (why-v2): the cancellers' names come from one getent call through
 # collect, shared with sq job: bounded by SQ_TIMEOUT like any Slurm call
