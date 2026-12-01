@@ -557,6 +557,9 @@ uid_names() {   # uid_names VAR "UID..." [OPTION...]
 		seen[$3]; name = $1; gsub(/[^A-Za-z0-9._-]/, "", name); if (name != "") printf "%s=%s,", $3, name }' "$tmp/passwd" 2>/dev/null)"
 }
 
+# the final states, by squeue code: final_states() reads them into DONE, and
+# the finished block asks sacct for them (sacct_final), so the two are one list
+final_codes='CD CA F TO NF PR BF DL OOM RV'
 # gawk functions shared by the programs below (the dashboard's, its memory
 # and allocation readers, sq job's), prepended to each; the character classes
 # of the scrub (chars_awk) first
@@ -1123,7 +1126,7 @@ function nodes_read(file, format, gate) { if (format == "json") node_json_read(f
 # (job_mgr.c:18732-18741, 17716-17721, 12202), so squeue lists it with the
 # pending ones; accounting never stores it (as_mysql_job.c:390, 1158-1163)
 function final_states(   ts, i) {
-  split("CD F CA TO NF OOM DL PR BF RV", ts, " "); for (i in ts) DONE[ts[i]] = 1
+  split("'"$final_codes"'", ts, " "); for (i in ts) DONE[ts[i]] = 1
   split("F TO NF OOM DL BF", ts, " "); for (i in ts) BAD[ts[i]] = 1
 }
 '
@@ -6177,11 +6180,11 @@ rflt=$(printf '%s' "${sfltname:-}" | scrub)   # the filter the finished line's s
 # need an eligible time before its end for that (:1666-1677): a job cancelled
 # while held, waiting on a dependency or throttled in its array never got one
 # (Eligible Unknown) and was missing.  The list is the block's final states,
-# final_states()'s DONE: sacct's 15 less PD R S (still in the queue), RQ and
-# RS (an attempt requeued or resized, its job still going).  slurmdbd hides
-# RV without -D (:1380), so it never comes back; listed all the same, so the
-# two lists stay one.  The caller's -t never reaches sacct (below).
-sacct_final=CD,CA,F,TO,NF,PR,BF,DL,OOM,RV
+# final_codes, final_states()'s DONE: sacct's 15 less PD R S (still in the
+# queue), RQ and RS (an attempt requeued or resized, its job still going).
+# slurmdbd hides RV without -D (:1380), so it never comes back; listed all the
+# same, so the two lists stay one.  The caller's -t never reaches sacct (below).
+sacct_final=${final_codes// /,}
 since=$(printf '%s' "${SQ_SINCE:-now-2hours}" | scrub 40)
 [ -n "$since" ] || since=now-2hours
 case $since in
@@ -7419,8 +7422,7 @@ BEGIN{
               "NODE_FAIL PREEMPTED BOOT_FAIL DEADLINE OUT_OF_MEMORY RESIZING " \
               "REQUEUED REVOKED", slong, " ")
   split("PD R S CD CA F TO NF PR BF DL OOM RS RQ RV", scode, " ")
-  split("0 0 0 1 1 1 1 1 1 1 1 1 0 0 1", sfin, " ")       # 1 = this block shows it
-  for (i=1; i<=nsl; i++) { SC[slong[i]] = scode[i]; FIN[slong[i]] = sfin[i]+0 }
+  for (i=1; i<=nsl; i++) SC[slong[i]] = scode[i]
   nu = split(uidmap, um, ",")                             # "1021=amadvi,"
   for (i=1; i<=nu; i++) if (split(um[i], uv, "=") == 2) UMAP[uv[1]] = uv[2]
   pend_tables()
@@ -7527,6 +7529,9 @@ ENDFILE   {                     # unreadable (our format never took effect, e.g.
     next
   }
   if (SACCT) {       # ---- sacct: JobID User State ExitCode Elapsed End Node Name
+    # sacct was asked for the final states alone (sacct_final), and slurmdbd
+    # returns no other (as_mysql_jobacct_process.c:429-452), so no row here
+    # is a running, pending, requeued or resizing one to drop
     if ((dot = index(F[1], ".")) > 0) {   # a step row only adds its exit to the
       xcm(substr(F[1], 1, dot-1), F[4])   # job: a signal, an OOM or a launch error
       next                                # often shows on a step row alone
@@ -7549,7 +7554,6 @@ ENDFILE   {                     # unreadable (our format never took effect, e.g.
     aend[F[1]] = ep
     split(F[3], stok, " ")
     code = (stok[1] in SC) ? SC[stok[1]] : ""
-    ddrop[s] = (code != "" && !FIN[stok[1]])   # running, pending, requeued, resizing
     did[s] = dlbl[s] = F[1]; duser[s] = F[2]; dw[s] = tw
     dsc[s] = code                         # "" = unknown: raw, cyan, never rings
     dstate[s] = stok[1]                   # " by <uid>" never reaches the display
@@ -7670,7 +7674,6 @@ END{
 
   # ---- group finished jobs by array base, state and canceller ---------
   for (r=1; r<=dq; r++) {
-    if (ddrop[r]) continue                      # the winning row says not finished
     if (fold && dat[r] ~ /^[0-9]+$/) key = "a" SUBSEP daj[r] SUBSEP dkey[r]
     else                             key = "s" SUBSEP r
     if (key in dgrp) g = dgrp[key]

@@ -2874,6 +2874,10 @@ c_fin_noneligible() {
 	need "COMPACT at 12 lines: the one line names the newest failure, 13262 DEADLINE" eval 'rc_is 0 && has "recently finished: 13262 late DEADLINE 1"'
 	sq_run fin-noneligible -- -j 13254
 	need "-j 13254: sacct got -j 13254 beside the same -s list" eval 'rc_is 0 && argv_has sacct -n -s CD,CA,F,TO,NF,PR,BF,DL,OOM,RV -S now-2hours -E now -a -j 13254'
+	sq_run fin-noneligible -- -r
+	need "-r: sacct got --array beside -s, so the remainder comes one row per task and folds with 13258_3 into 13258_[3-9] ×7; 9 rows" eval '
+		rc_is 0 && err_empty && argv_has sacct -n -s CD,CA,F,TO,NF,PR,BF,DL,OOM,RV -S now-2hours -E now -a --array &&
+		rows recent | grep -qE "^ +13258_\[3-9\] ×7 +sweep +CANCELLED +0/sig15,0 " && ! rows recent | grep -qF "%2" && [ "$(nrows recent)" = 9 ]'
 	sq_run fin-cap SQ_RECENT_MAX=3 --
 	need "SQ_RECENT_MAX=3: the bracket 13258_[4-9%2] is one of its array's two groups, so the older FAILED 13254 keeps a row and 13258_[1-2] waits in +2 more" eval '
 		rc_is 0 && err_empty && rows recent | grep -qE "^ +13258_\[4-9%2\] ×6 +sweep +CANCELLED " && rows recent | grep -qE "^ +13258_3 +sweep " &&
@@ -2888,7 +2892,7 @@ c_fin_requeued() {
 	need "finished: 13280 NODE_FAIL, its step signal, one row" eval 'rows recent | grep -qE "^ +13280 +train +NODE_FAIL +0/sig9 " && [ "$(nrows recent)" = 1 ]'
 }
 c_stub_sacct_questions() {
-	T_TITLE="the stub: sacct -S -E without -s or -j drops a job with Eligible Unknown or ahead, and its steps; -s LIST keeps the jobs in those states (names or codes) with their steps; -j asks no eligible time; an unknown state refused"
+	T_TITLE="the stub: sacct -S -E without -s or -j drops a job with Eligible Unknown or ahead, and its steps; -s LIST keeps the jobs in those states (names or codes) with their steps; -j asks no eligible time; --array prints a remainder one row per task; an unknown state refused"
 	local f=JobID,State
 	sq_env empty --; : > "$LOG"
 	stub_run fin-noneligible sacct -p -n -S now-2hours -E now -a -o "$f"
@@ -2901,6 +2905,10 @@ c_stub_sacct_questions() {
 		grep -qx "13258_3.batch|CANCELLED|" "$OUT" && ! grep -qE "^(13250|13251|13270)[.|]" "$OUT"'
 	stub_run fin-noneligible sacct -p -n -a -j 13254 -o "$f"
 	need "-j: no eligible time asked, 13254 printed" eval '[ "$RC" = 0 ] && grep -q "^13254|" "$OUT"'
+	stub_run fin-noneligible sacct -p -n -s CA -S now-2hours -E now -a --array -o "$f"
+	need "--array: the remainder 13258_[4-9%2] one row per task, 13258_4 to 13258_9 in order; 13258_3 and its step as they are" eval '
+		[ "$RC" = 0 ] && ! grep -qF "13258_[" "$OUT" && grep -qx "13258_3.batch|CANCELLED|" "$OUT" &&
+		[ "$(grep -oE "^13258_[4-9]\|" "$OUT" | tr -d "|" | paste -sd " ")" = "13258_4 13258_5 13258_6 13258_7 13258_8 13258_9" ]'
 	stub_run fin-noneligible sacct -p -n -s XX -S now-2hours -E now -a -o "$f"
 	need "-s XX: refused, rc 97" eval '[ "$RC" = 97 ] && grep -q "^STUBERROR.*state .XX. is not emulated" "$LOG"'
 }

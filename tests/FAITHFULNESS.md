@@ -272,6 +272,11 @@ Other limits:
   returns, with its steps (a fixture lists a job's records newest first, as
   sacct orders them, :579, :613-617); sacct's exemption of RESIZING records
   is not emulated.
+- **sacct `--array`** prints a job record whose JobID is bracketed (an
+  array's remainder) as one row per task, lowest first, its JobID
+  `BASE_TASK` and its other fields as written (sacct/print.c:297-300); a
+  step row is never expanded. A bracket that no task bitmap can print
+  (`xlate_array_task_str`: tasks, `A-B`, `A-B:STEP`, then `%MAX`) is refused.
 - **Unemulated forms** (field widths, `%%`, headers, unsuffixed `-O` fields, the
   default formats, squeue `--array` and `--noconvert`, sacct `-X`, any option sq
   does not send) make the stub exit 97 with a `STUBERROR` line in the log, which

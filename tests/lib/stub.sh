@@ -220,7 +220,7 @@ fi
 # ---- argv: every option sq can send, nothing else --------------------------
 mode=; fmt=; noheader=0; nodes=0; trail=1; delim='|'; parsable=0; allsteps=0; noconvert=0; mirror=0 derive=0 json=0 figrows=0
 cmd_o=; cmd_O=; states=; jobs=; show=; nodelist=; listed=0
-sstates=; swin=0
+sstates=; swin=0; sarray=0
 need_value() { [ $# -ge 2 ] || refuse "$1 needs a value"; }
 while [ $# -gt 0 ]; do
 	a=$1; v=
@@ -269,9 +269,11 @@ while [ $# -gt 0 ]; do
 		sacct:-n|sacct:--noheader)   noheader=1; shift_n=1 ;;
 		sacct:-a|sacct:--allusers) shift_n=1 ;;
 		# sq job asks for unconverted sizes (bytes for usage, M for TRES), and a
-		# fixture writes them that way; --array (a pending array's remainder one
-		# row per task) is rendered as written too
-		sacct:--noconvert|sacct:--array) shift_n=1 ;;
+		# fixture writes them that way
+		sacct:--noconvert) shift_n=1 ;;
+		# an array's remainder (a bracketed JobID) one row per task
+		# (render.awk, sacct_array)
+		sacct:--array) sarray=1; shift_n=1 ;;
 		# which cluster's jobs: logged, never applied, as a filter
 		sacct:--local|sacct:--federation) shift_n=1 ;;
 		# refused like any option the stub does not render: sacct -X drops the
@@ -422,6 +424,6 @@ fi
 own_sinfo=0; [ ! -f "$SQSTUB_FIXTURE/sinfo" ] || own_sinfo=1
 [ $listed = 0 ] || export STUB_LIST=$nodelist
 [ "$tool" != sstat ] || [ -z "$jobs" ] || [ "$path" != "$SQSTUB_FIXTURE/sstat" ] || export STUB_ONEJOB=$jobs
-[ "$tool" != sacct ] || export STUB_SACCT_WINDOW=$([ $swin = 1 ] && [ -z "$sstates" ] && [ -z "$jobs" ] && echo 1 || echo 0) STUB_SACCT_STATES=$sstates
+[ "$tool" != sacct ] || export STUB_SACCT_WINDOW=$([ $swin = 1 ] && [ -z "$sstates" ] && [ -z "$jobs" ] && echo 1 || echo 0) STUB_SACCT_STATES=$sstates STUB_SACCT_ARRAY=$sarray
 STUB_TOOL=$tool STUB_MODE=$mode STUB_FMT=$fmt STUB_DELIM=$delim STUB_TRAIL=$trail STUB_FIGROWS=$figrows STUB_OWN_SINFO=$own_sinfo \
 STUB_FILE=$path STUB_MIRROR=$mirror STUB_DERIVE=$derive STUB_CALL=$call STUB_RUN=$rundir LC_ALL=C exec gawk -f "$stubdir/json.awk" -f "$stubdir/render.awk"

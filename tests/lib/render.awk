@@ -351,7 +351,34 @@ function render(   rec, out, KR, name) {
   }
   parse_fields(cur_text, rec)
   if (tool == "sacct" && !sacct_returns(rec)) return
+  if (tool == "sacct" && ENVIRON["STUB_SACCT_ARRAY"] == "1" && sacct_array(rec)) return
   render_rec(rec)
+}
+# ---- sacct --array: an array's remainder one row per task -------------------
+# A job record whose JobID is bracketed (its array_task_str set) prints one
+# row per task instead, from the lowest task to the highest, its JobID
+# BASE_TASK and every other field as it is (sacct/print.c:297-300, 258-279);
+# a step row is never expanded.  The bracket is what slurmdb_get_job_id_str
+# writes (slurmdb_defs.c:4558-4564, xlate_array_task_str): tasks and ranges
+# A-B or A-B:STEP, comma-separated, then %MAX when throttled.  Anything else
+# in brackets is refused: it cannot come from a task bitmap.
+function sacct_array(rec,   id, m, inner, P, np, i, q, a, b, st, t, T, lo, hi) {
+  id = ("jobid" in rec) ? rec["jobid"] : DEF["jobid"]
+  if (!match(id, /^([0-9]+)_\[([^]]*)\]$/, m)) return 0
+  inner = m[2]; sub(/%[0-9]+$/, "", inner)
+  np = split(inner, P, ",")
+  if (!np) refuse(where() ": sacct --array: no task in '" id "'")
+  lo = -1
+  for (i = 1; i <= np; i++) {
+    if (!match(P[i], /^([0-9]+)(-([0-9]+)(:([0-9]+))?)?$/, q)) refuse(where() ": sacct --array: '" id "' is no task list")
+    a = q[1] + 0; b = (q[3] != "") ? q[3] + 0 : a; st = (q[5] != "") ? q[5] + 0 : 1
+    if (b < a || st < 1 || b - a > 1000000) refuse(where() ": sacct --array: '" id "' is no task list")
+    for (t = a; t <= b; t += st) T[t] = 1
+    if (lo < 0 || a < lo) lo = a
+    if (b > hi) hi = b
+  }
+  for (t = lo; t <= hi; t++) if (t in T) { rec["jobid"] = m[1] "_" t; render_rec(rec) }
+  return 1
 }
 # ---- sacct: which jobs the question returns (as_mysql_jobacct_process.c) ----
 # A record is a job's row (JobID without a ".") or a step's (its job's id, a
