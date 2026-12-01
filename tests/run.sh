@@ -3023,7 +3023,7 @@ c_fin_requeued() {
 	need "finished: 13280 NODE_FAIL, its step signal, one row" eval 'rows recent | grep -qE "^ +13280 +train +NODE_FAIL +0/sig9 " && [ "$(nrows recent)" = 1 ]'
 }
 c_stub_sacct_questions() {
-	T_TITLE="the stub: sacct -S -E without -s or -j drops a job with Eligible Unknown or ahead, and its steps; -s LIST keeps the jobs in those states (names or codes) with their steps; -j asks no eligible time; --array prints a remainder one row per task; an unknown state refused"
+	T_TITLE="the stub: sacct -S -E without -s or -j drops a job with Eligible Unknown or ahead, and its steps; -s LIST keeps the jobs in those states (names or codes) with their steps; one record per job id; -j asks no eligible time; --array prints a remainder one row per task; an unknown state refused"
 	local f=JobID,State
 	sq_env empty --; : > "$LOG"
 	stub_run fin-noneligible sacct -p -n -S now-2hours -E now -a -o "$f"
@@ -3040,6 +3040,11 @@ c_stub_sacct_questions() {
 	need "--array: the remainder 13258_[4-9%2] one row per task, 13258_4 to 13258_9 in order; 13258_3 and its step as they are" eval '
 		[ "$RC" = 0 ] && ! grep -qF "13258_[" "$OUT" && grep -qx "13258_3.batch|CANCELLED|" "$OUT" &&
 		[ "$(grep -oE "^13258_[4-9]\|" "$OUT" | tr -d "|" | paste -sd " ")" = "13258_4 13258_5 13258_6 13258_7 13258_8 13258_9" ]'
+	stub_run fin-requeued sacct -p -n -S now-2hours -E now -a -o "$f"
+	need "one record per job id, the first that matches: the window question gives 13280 RUNNING alone, not its NODE_FAIL record or that one's step" eval '
+		[ "$RC" = 0 ] && [ "$(paste -sd " " "$OUT")" = "13280|RUNNING|" ]'
+	stub_run fin-requeued sacct -p -n -s NF -S now-2hours -E now -a -o "$f"
+	need "-s NF: the NODE_FAIL record and its step" eval '[ "$RC" = 0 ] && [ "$(paste -sd " " "$OUT")" = "13280|NODE_FAIL| 13280.batch|CANCELLED|" ]'
 	stub_run fin-noneligible sacct -p -n -s XX -S now-2hours -E now -a -o "$f"
 	need "-s XX: refused, rc 97" eval '[ "$RC" = 97 ] && grep -q "^STUBERROR.*state .XX. is not emulated" "$LOG"'
 }
