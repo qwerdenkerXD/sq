@@ -5047,8 +5047,8 @@ help_screen_bell() { cat <<'HELP_SCREEN_EOF'
 > unknown user never rings and is never remembered, and with no controlling
 > terminal the bell is skipped.
 
-> The bell keeps a little state: <jobid><tab><the end time it last rang
-> for> lines in ~/.cache/sq/alerted, added to and aged out after 24 h, or
+> The bell keeps a little state: <jobid><tab><the latest end time it has
+> seen of a failure> lines in ~/.cache/sq/alerted, added to and aged out after 24 h, or
 > SQ_BELL_HORIZON if longer, never pruned just because one run looked at
 > fewer jobs, and replaced atomically so two running copies cannot tear it.
 > The directory is $XDG_CACHE_HOME/sq when
@@ -7541,9 +7541,10 @@ ENDFILE   {                     # unreadable (our format never took effect, e.g.
     }
     xcm(F[1], F[4])
     ep = epoch(F[6])
-    # a second allocation row for one id (a requeue rewrite).  Its exit still
-    # counts towards the fold, its STATE only if it is the later attempt: 23.11
-    # rewrites the row in place, but letting row order decide would mean a job
+    # a second allocation row for one id.  Without -D sacct gives one record
+    # per id (the newest attempt of a requeued job), so this happens only under
+    # -M, where two clusters share an id.  Its exit still counts towards the
+    # fold, its STATE only if it is the later one: letting row order decide would mean a job
     # that ended COMPLETED could render FAILED - and ring - on a release that
     # keeps both rows.  A later row could in principle hide an earlier terminal
     # one, but a running or pending row has End=Unknown, which epoch() reads as

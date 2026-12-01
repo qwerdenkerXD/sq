@@ -3034,7 +3034,7 @@ c_stub_sacct_questions() {
 	need "-s CA,DEADLINE: the cancelled and the deadline jobs, 13258_3 with its step; no COMPLETED, FAILED or RUNNING job, nor their steps" eval '
 		[ "$RC" = 0 ] && grep -q "^13254|" "$OUT" && grep -q "^13258_\[4-9%2\]|" "$OUT" && grep -q "^13262|DEADLINE|" "$OUT" &&
 		grep -qx "13258_3.batch|CANCELLED|" "$OUT" && ! grep -qE "^(13250|13251|13270)[.|]" "$OUT"'
-	stub_run fin-noneligible sacct -p -n -a -j 13254 -o "$f"
+	stub_run fin-noneligible sacct -p -n -a -j 13254 -S now-2hours -E now -o "$f"
 	need "-j: no eligible time asked, 13254 printed" eval '[ "$RC" = 0 ] && grep -q "^13254|" "$OUT"'
 	stub_run fin-noneligible sacct -p -n -s CA -S now-2hours -E now -a --array -o "$f"
 	need "--array: the remainder 13258_[4-9%2] one row per task, 13258_4 to 13258_9 in order; 13258_3 and its step as they are" eval '
@@ -14765,7 +14765,7 @@ help finished	until a later attempt finishes or SQ_SINCE no longer reaches back 
 help finished	of a requeued job only its new attempt
 help finished	one row per task of a remainder that ended before it ran
 help bell	rings the terminal bell once, and again when a later attempt of a requeued job ends badly
-help bell	the end time it last rang for
+help bell	the latest end time it has seen of a failure
 help bell	aged out after 24 h, or SQ_BELL_HORIZON if longer
 help columns	numbers are never cut while anything else can give
 help columns	Start estimates: a pending job shows
