@@ -787,8 +787,8 @@ c_mixed() {
 	need "queue format framed by SQ_NONCE, ends in hidden %t %l %S, and %A %U as MEM is shown" eval '
 		f=$(env_of squeue 1 SQUEUE_FORMAT); n=$(env_of squeue 1 SQ_NONCE)
 		[ "$f" = "%i$n%i$n%j$n%u$n%T$n%M$n%L$n%C$n%m$n%R$n%t$n%l$n%S$n%A$n%U$n" ]'
-	need "sacct: -p --delimiter=SQ_NONCE2 -n -S now-2hours -E now -a -o <8 fields>" eval '
-		argv_has sacct -p "--delimiter=$(env_of sacct 1 SQ_NONCE2)" -n -S now-2hours -E now -a -o JobID,User,State,ExitCode,Elapsed,End,NodeList,JobName'
+	need "sacct: -p --delimiter=SQ_NONCE2 -n -s <the 10 final states> -S now-2hours -E now -a -o <8 fields>" eval '
+		argv_has sacct -p "--delimiter=$(env_of sacct 1 SQ_NONCE2)" -n -s CD,CA,F,TO,NF,PR,BF,DL,OOM,RV -S now-2hours -E now -a -o JobID,User,State,ExitCode,Elapsed,End,NodeList,JobName'
 	need "sacct's delimiter is not the queue nonce" eval '[ "$(env_of sacct 1 SQ_NONCE2)" != "$(env_of sacct 1 SQ_NONCE)" ]'
 	need "sinfo: -hN -O, every field size 0 and framed by SQ_NONCE3" eval '
 		n=$(env_of sinfo 1 SQ_NONCE3)
@@ -2852,6 +2852,52 @@ c_refuse_states_eq() {
 fallback_t_all_last() {   # the fallback call's arguments end in "-t all"
 	gawk -F'\t' '$1 == "CALL" && $2 == "squeue" && (" " $3) ~ / -t all / { n++; if ($3 ~ / -t all $/) last++ }
 		END { exit !(n == 1 && last == 1) }' "$LOG"
+}
+# ---- the finished block's question: the jobs that ended in the window -------
+c_fin_noneligible() {
+	T_TITLE="finished: every job that ended in the window, the ones cancelled or past their deadline without an eligible time too (held, dependency, throttled remainder, --begin ahead); one sacct call, -s with the 10 final states; a running job's row not asked for"
+	local m
+	for m in "" --compact; do
+		sq_run fin-noneligible -- $m
+		need "${m:-FULL}: rc 0, stderr empty, one sacct call, no fallback" eval 'rc_is 0 && err_empty && calls_are 1 1 0 1'
+		need "${m:-FULL}: sacct asked -n -s CD,CA,F,TO,NF,PR,BF,DL,OOM,RV -S now-2hours -E now" argv_has sacct -n -s CD,CA,F,TO,NF,PR,BF,DL,OOM,RV -S now-2hours -E now
+		need "${m:-FULL}: held 13254, dependency 13259, --begin ahead 13261 CANCELLED; 13262 DEADLINE" eval '
+			rows recent | grep -qE "^ +13254 +held +CANCELLED " && rows recent | grep -qE "^ +13259 +merge +CANCELLED " &&
+			rows recent | grep -qE "^ +13261 +later +CANCELLED " && rows recent | grep -qE "^ +13262 +late +DEADLINE +1 "'
+		need "${m:-FULL}: the throttled remainder whole, 13258_[4-9%2] ×6, apart from its tasks that ran" eval '
+			rows recent | grep -qE "^ +13258_\[4-9%2\] ×6 +sweep +CANCELLED " && rows recent | grep -qE "^ +13258_3 +sweep +CANCELLED +0/sig15 " &&
+			rows recent | grep -qE "^ +13258_\[1-2\] ×2 +sweep +COMPLETED "'
+		need "${m:-FULL}: the eligible ones as before, 10 rows, the running 13270 not among them" eval '
+			rows recent | grep -qE "^ +13252 +big +CANCELLED " && [ "$(nrows recent)" = 10 ] && ! rows recent | grep -q 13270 && has "recently finished · last 2h"'
+	done
+	sq_run fin-noneligible SQ_HEIGHT=12 -- --compact
+	need "COMPACT at 12 lines: the one line names the newest failure, 13262 DEADLINE" eval 'rc_is 0 && has "recently finished: 13262 late DEADLINE 1"'
+	sq_run fin-noneligible -- -j 13254
+	need "-j 13254: sacct got -j 13254 beside the same -s list" eval 'rc_is 0 && argv_has sacct -n -s CD,CA,F,TO,NF,PR,BF,DL,OOM,RV -S now-2hours -E now -a -j 13254'
+}
+c_fin_requeued() {
+	T_TITLE="finished: a job requeued after a node failure shows that attempt, NODE_FAIL, while the queue shows it running again"
+	sq_run fin-requeued --
+	need "rc 0, stderr empty, one sacct call" eval 'rc_is 0 && err_empty && calls_are 1 1 0 1'
+	need "the queue: 13280 RUNNING" eval 'rows queue | grep -qE "^ +13280 +train +fsill +RUNNING "'
+	need "finished: 13280 NODE_FAIL, its step signal, one row" eval 'rows recent | grep -qE "^ +13280 +train +NODE_FAIL +0/sig9 " && [ "$(nrows recent)" = 1 ]'
+}
+c_stub_sacct_questions() {
+	T_TITLE="the stub: sacct -S -E without -s or -j drops a job with Eligible Unknown or ahead, and its steps; -s LIST keeps the jobs in those states (names or codes) with their steps; -j asks no eligible time; an unknown state refused"
+	local f=JobID,State
+	sq_env empty --; : > "$LOG"
+	stub_run fin-noneligible sacct -p -n -S now-2hours -E now -a -o "$f"
+	need "window: rc 0, no 13254, 13258_[4-9%2], 13259, 13261 or 13262; 13250 and its step, 13270" eval '
+		[ "$RC" = 0 ] && ! grep -qE "^(13254|13258_\[4-9%2\]|13259|13261|13262)\|" "$OUT" &&
+		grep -qx "13250|COMPLETED|" "$OUT" && grep -qx "13250.batch|COMPLETED|" "$OUT" && grep -q "^13270|RUNNING|" "$OUT"'
+	stub_run fin-noneligible sacct -p -n -s CA,DEADLINE -S now-2hours -E now -a -o "$f"
+	need "-s CA,DEADLINE: the cancelled and the deadline jobs, 13258_3 with its step; no COMPLETED, FAILED or RUNNING job, nor their steps" eval '
+		[ "$RC" = 0 ] && grep -q "^13254|" "$OUT" && grep -q "^13258_\[4-9%2\]|" "$OUT" && grep -q "^13262|DEADLINE|" "$OUT" &&
+		grep -qx "13258_3.batch|CANCELLED|" "$OUT" && ! grep -qE "^(13250|13251|13270)[.|]" "$OUT"'
+	stub_run fin-noneligible sacct -p -n -a -j 13254 -o "$f"
+	need "-j: no eligible time asked, 13254 printed" eval '[ "$RC" = 0 ] && grep -q "^13254|" "$OUT"'
+	stub_run fin-noneligible sacct -p -n -s XX -S now-2hours -E now -a -o "$f"
+	need "-s XX: refused, rc 97" eval '[ "$RC" = 97 ] && grep -q "^STUBERROR.*state .XX. is not emulated" "$LOG"'
 }
 c_state_filter_queue_only() {
 	T_TITLE="-t filters the queue only: the finished block from sacct as without it, and the fallback's own -t all comes last"
@@ -14978,7 +15024,7 @@ EOS
 cases=(
 	empty mixed array_fold fold_split drain_reason hostile_names trailing_junk
 	squeue_fails squeue_hangs squeue_ignores_term collector_killed tool_missing timeout_leading_zero squeue_garbage queue_cut both_fail
-	finished user_filter backslash_text control_text scrub_sites scrub_not_utf8 scrub_bounded scrub_counts scrub_read_bound scrub_sigpipe scrub_stream tables_not_utf8 tables_pass_cost tables_c1 width_table wide_clip wide_twin_text wide_twin_seps wide_twin_ascii wide_compact_fin wide_compact_fin_c fin_caption_fills wide_fin_cut wide_twin_parts wide_c_floor wide_c_mode locale_big5 wide_tmux bidi_sites silent_failure real_reason_wins bell_text bell_not_utf8 bell_statedir bell_notty bell_probe_killed bell_state_odd centre sacct_fallback sacct_flags
+	finished user_filter backslash_text control_text scrub_sites scrub_not_utf8 scrub_bounded scrub_counts scrub_read_bound scrub_sigpipe scrub_stream tables_not_utf8 tables_pass_cost tables_c1 width_table wide_clip wide_twin_text wide_twin_seps wide_twin_ascii wide_compact_fin wide_compact_fin_c fin_caption_fills wide_fin_cut wide_twin_parts wide_c_floor wide_c_mode locale_big5 wide_tmux bidi_sites silent_failure real_reason_wins bell_text bell_not_utf8 bell_statedir bell_notty bell_probe_killed bell_state_odd centre sacct_fallback sacct_flags fin_noneligible fin_requeued stub_sacct_questions
 	refuse_t_empty refuse_states_eq state_filter_queue_only accept_S_empty refuse_s refuse_json refuse_O
 	colour layout_size
 	pending_range pending_commas pending_throttle pending_throttle_wide pending_no_id_column

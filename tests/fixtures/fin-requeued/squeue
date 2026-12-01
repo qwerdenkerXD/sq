@@ -1,0 +1,3 @@
+# 13280 runs again after a node failure requeued it
+@include ../_common/squeue-defaults
+i=13280; j=train; u=fsill; A=13280; tres_alloc=cpu=1,mem=4G,node=1

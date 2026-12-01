@@ -1,0 +1,33 @@
+# Shaped like bioserver's live checks of 2026-11-05 (13254, 13258_[4-9%2],
+# 13259, 13265_[1-40%1]): jobs cancelled before Slurm gave them an eligible
+# time (Eligible=Unknown) sit beside ones the window question returns.
+# Eligible is no field sq asks for: the stub reads it to answer the window
+# question as slurmdbd does (tests/lib/render.awk, sacct_returns).
+@include ../_common/sacct-defaults
+@defaults User=fsill
+JobID=13250; JobName=align; End=\{now-1h30m}; Elapsed=00:20:00
+JobID=13250.batch; User=; JobName=batch; End=\{now-1h30m}; Elapsed=00:20:00
+JobID=13251; JobName=call; State=FAILED; ExitCode=1:0; End=\{now-1h10m}; Elapsed=00:03:10
+JobID=13251.batch; User=; JobName=batch; State=FAILED; ExitCode=1:0; End=\{now-1h10m}; Elapsed=00:03:10
+# pended on Resources, then cancelled: it had an eligible time
+JobID=13252; JobName=big; State=CANCELLED by 1041; Elapsed=00:00:00; End=\{now-55m30s}; NodeList=None assigned
+# held, then cancelled
+JobID=13254; JobName=held; State=CANCELLED by 1041; Elapsed=00:00:00; End=\{now-45m30s}; NodeList=None assigned; Eligible=Unknown
+# a throttled array: three tasks ran, the remainder was cancelled waiting its turn
+JobID=13258_1; JobName=sweep; End=\{now-40m30s}
+JobID=13258_1.batch; User=; JobName=batch; End=\{now-40m30s}
+JobID=13258_2; JobName=sweep; End=\{now-39m30s}
+JobID=13258_2.batch; User=; JobName=batch; End=\{now-39m30s}
+JobID=13258_3; JobName=sweep; State=CANCELLED by 1041; ExitCode=0:15; End=\{now-35m30s}; Elapsed=00:04:00
+JobID=13258_3.batch; User=; JobName=batch; State=CANCELLED; ExitCode=0:15; End=\{now-35m30s}; Elapsed=00:04:00
+JobID=13258_[4-9%2]; JobName=sweep; State=CANCELLED by 1041; Elapsed=00:00:00; End=\{now-35m30s}; NodeList=None assigned; Eligible=Unknown
+# waited on a dependency, then cancelled
+JobID=13259; JobName=merge; State=CANCELLED by 1041; Elapsed=00:00:00; End=\{now-30m30s}; NodeList=None assigned; Eligible=Unknown
+# --begin three hours ahead, cancelled before it came
+JobID=13261; JobName=later; State=CANCELLED by 1041; Elapsed=00:00:00; End=\{now-20m30s}; NodeList=None assigned; Eligible=\{now+3h}
+# waited on a dependency past its --deadline: Slurm ended it DEADLINE
+# (job_mgr.c:11815-11818, job_scheduler.c:906-913), never eligible
+JobID=13262; JobName=late; State=DEADLINE; ExitCode=1:0; Elapsed=00:00:00; End=\{now-15m30s}; NodeList=None assigned; Eligible=Unknown
+# the running one: the window question returns it, the final states' not
+JobID=13270; JobName=train; State=RUNNING; ExitCode=0:0; Elapsed=00:10:00; End=Unknown
+JobID=13270.batch; User=; JobName=batch; State=RUNNING; ExitCode=0:0; Elapsed=00:10:00; End=Unknown

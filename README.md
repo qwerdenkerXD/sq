@@ -43,8 +43,8 @@ watch -tc -n 1 'sq -C'
 - **MEM is each job's total memory,** and your own running jobs show what they use, `41/64G`.
   `sq help memory`
 - **Array jobs fold** into one row per group of alike tasks, `4108_[0-3] ×4`. `sq help arrays`
-- **Recently finished jobs** from accounting, with an exit that names the signal, the
-  out-of-memory or the Slurm error. `sq help finished`, `sq help exit`
+- **Recently finished jobs** from accounting, the ones cancelled before they ran too, with an
+  exit that names the signal, the out-of-memory or the Slurm error. `sq help finished`, `sq help exit`
 - **A bell for your own failures.** `sq help bell`
 - **Time-limit pressure, start estimates, down-node reasons,** and a clear banner when the
   controller does not answer. `sq help columns`, `sq help slurm`

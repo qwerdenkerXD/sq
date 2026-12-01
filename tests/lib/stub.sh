@@ -179,7 +179,8 @@
 #                       so it counts on any line of the tool's own file (the
 #                       first one, before anything else runs), never from an
 #                       @include
-# Records are printed in file order: the stub sorts and filters nothing.
+# Records are printed in file order: the stub sorts nothing and filters
+# nothing but which jobs a sacct call returns (render.awk, sacct_returns).
 
 set -u
 tool=$1; shift
@@ -218,13 +219,14 @@ fi
 # ---- argv: every option sq can send, nothing else --------------------------
 mode=; fmt=; noheader=0; nodes=0; trail=1; delim='|'; parsable=0; allsteps=0; noconvert=0; mirror=0 derive=0 json=0 figrows=0
 cmd_o=; cmd_O=; states=; jobs=; show=; nodelist=; listed=0
+sstates=; swin=0
 need_value() { [ $# -ge 2 ] || refuse "$1 needs a value"; }
 while [ $# -gt 0 ]; do
 	a=$1; v=
 	case $tool:$a in
 		# a value attached as --opt=value or -Xvalue
 		*:--*=*) v=${a#*=}; a=${a%%=*} ;;
-		squeue:-[SturpAqjMnwLRoO]?*|sacct:-[SEurAqjMo]?*|sinfo:-[oO]?*|sstat:-[jo]?*)
+		squeue:-[SturpAqjMnwLRoO]?*|sacct:-[SEurAqjMos]?*|sinfo:-[oO]?*|sstat:-[jo]?*)
 			v=${a#??}; a=${a:0:2} ;;
 		*) v= ;;
 	esac
@@ -276,7 +278,13 @@ while [ $# -gt 0 ]; do
 		sacct:--delimiter)           take "$@"; delim=$val ;;
 		sacct:-o|sacct:--format)     take "$@"; cmd_o=$val ;;
 		sacct:-j|sacct:--jobs)       take "$@"; jobs=$val ;;   # picks <file>.LIST, if any
-		sacct:-S|sacct:--starttime|sacct:-E|sacct:--endtime|sacct:-u|sacct:--user|\
+		# which jobs a call returns (render.awk, sacct_returns): -S without -s
+		# or -j is the window question, which needs an eligible time before
+		# its end; -s LIST asks for jobs that ended in the window in one of
+		# those states, whatever their eligible time
+		sacct:-S|sacct:--starttime)  take "$@"; swin=1 ;;
+		sacct:-s|sacct:--state|sacct:--states) take "$@"; sstates=$val ;;
+		sacct:-E|sacct:--endtime|sacct:-u|sacct:--user|\
 		sacct:-r|sacct:--partition|sacct:-A|sacct:--account|sacct:--accounts|\
 		sacct:-q|sacct:--qos|sacct:-M|sacct:--clusters)
 			take "$@" ;;              # a filter: logged above, never applied
@@ -413,5 +421,6 @@ fi
 own_sinfo=0; [ ! -f "$SQSTUB_FIXTURE/sinfo" ] || own_sinfo=1
 [ $listed = 0 ] || export STUB_LIST=$nodelist
 [ "$tool" != sstat ] || [ -z "$jobs" ] || [ "$path" != "$SQSTUB_FIXTURE/sstat" ] || export STUB_ONEJOB=$jobs
+[ "$tool" != sacct ] || export STUB_SACCT_WINDOW=$([ $swin = 1 ] && [ -z "$sstates" ] && [ -z "$jobs" ] && echo 1 || echo 0) STUB_SACCT_STATES=$sstates
 STUB_TOOL=$tool STUB_MODE=$mode STUB_FMT=$fmt STUB_DELIM=$delim STUB_TRAIL=$trail STUB_FIGROWS=$figrows STUB_OWN_SINFO=$own_sinfo \
 STUB_FILE=$path STUB_MIRROR=$mirror STUB_DERIVE=$derive STUB_CALL=$call STUB_RUN=$rundir LC_ALL=C exec gawk -f "$stubdir/json.awk" -f "$stubdir/render.awk"

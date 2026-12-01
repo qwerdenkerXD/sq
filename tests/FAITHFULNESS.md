@@ -256,6 +256,18 @@ Other limits:
   `squeue-all` file (finished jobs too), where, as in squeue, the last `-t` wins;
   and sq job's list `-t PD,R,CF,ST,SI,RD,RH,RF`, the `squeue-queue` file, written
   as print.c's filter and fold would answer it. Any other list fails the case.
+- **Which jobs sacct returns** is the one selection the sacct stub applies,
+  by the record's job (a step row goes with its job's, as slurmdbd fetches
+  the steps of the jobs it picked): the window question (`-S`/`-E` without
+  `-s` or `-j`) leaves out a job whose `Eligible` field (a fixture field sq
+  never asks for) is `Unknown` or not before now, as
+  as_mysql_jobacct_process.c:1666-1677 needs an eligible time before the
+  window's end; `-s LIST` keeps only the jobs whose State is in LIST (names or
+  codes), whatever their eligible time (:429-452); `-j` asks no eligible time
+  (:1645-1657). End is not compared: a fixture
+  writes only jobs that ended in the window. Not emulated: sacct's one record
+  per job id (the newest matching one, :613-617), so a fixture writes what
+  that leaves.
 - **Unemulated forms** (field widths, `%%`, headers, unsuffixed `-O` fields, the
   default formats, squeue `--array` and `--noconvert`, sacct `-X`, any option sq
   does not send) make the stub exit 97 with a `STUBERROR` line in the log, which

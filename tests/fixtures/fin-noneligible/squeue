@@ -1,0 +1,4 @@
+# one running job (13270, whose window row the finished block drops), one pending
+@include ../_common/squeue-defaults
+i=13271; j=wait; u=fsill; t=PD; T=PENDING; M=0:00; L=1:00:00; R=(Resources); S=N/A; r=Resources; A=13271; tres_alloc=cpu=1,mem=4G,node=1
+i=13270; j=train; u=fsill; A=13270; tres_alloc=cpu=1,mem=4G,node=1

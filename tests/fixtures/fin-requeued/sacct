@@ -1,0 +1,11 @@
+# 13280's first attempt ended NODE_FAIL on node02 and Slurm requeued it: a
+# requeue gives the job a new accounting record (a new submit time,
+# job_mgr.c:16497; db_index reset, :16541), the first keeping NODE_FAIL
+# (job_mgr.c:4041-4050).  The final states' question returns the newest of a
+# job's records that match (as_mysql_jobacct_process.c:579, 613-617): the
+# first, as the running one is in no final state, which the stub drops.
+@include ../_common/sacct-defaults
+@defaults User=fsill
+JobID=13280; JobName=train; State=NODE_FAIL; ExitCode=0:0; Elapsed=00:12:00; End=\{now-25m30s}; NodeList=node02
+JobID=13280.batch; User=; JobName=batch; State=CANCELLED; ExitCode=0:9; Elapsed=00:12:00; End=\{now-25m30s}; NodeList=node02
+JobID=13280; JobName=train; State=RUNNING; ExitCode=0:0; Elapsed=00:20:00; End=Unknown; NodeList=node01

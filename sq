@@ -4934,9 +4934,12 @@ help_screen_finished() { cat <<'HELP_SCREEN_EOF'
 > Each finished job shows its state, its exit (sq help exit), its elapsed
 > time and how long ago it ended.  Finished jobs come from the accounting
 > database (sacct), so a job that ended while nobody was watching is still
-> shown, for as long as SQ_SINCE reaches back.  Step rows are read too,
-> because a signalled job's own row reports success and only its step
-> carries the signal.
+> shown, for as long as SQ_SINCE reaches back, and so is one that never
+> ran: cancelled while held, while waiting on a dependency or for its turn
+> in a throttled array.  A job requeued after a node failure or a
+> preemption shows that ended attempt here while it waits or runs again.
+> Step rows are read too, because a signalled job's own row reports success
+> and only its step carries the signal.
 
 > Without accounting, or with a filter sq does not translate for sacct (-n,
 > -w, -L, -R, --sibling, so SQUEUE_NAMES, SQUEUE_LICENSES, SQUEUE_SIB and
@@ -6133,8 +6136,9 @@ fi
 # -u maps to -u and then suppresses -a, because sacct takes the LAST of the two
 # and "-u x -a" quietly means "everybody".  A state filter (-t) is the queue's
 # alone: the block shows every finished job whatever it says, so sacct never
-# gets it (and needs no fallback for it), and the fallback's own -t all, last,
-# overrides it.  The fallback names the first entry sacct has no mapping for.
+# gets it (its -s is sq's own list of final states, and needs no fallback for
+# it), and the fallback's own -t all, last, overrides it.  The fallback names
+# the first entry sacct has no mapping for.
 sargs=(); sfilt=; sskip=; suser=0; sarray= slocal= sfed=
 for ((i = 0; i < ${#nf_key[@]}; i++)); do
 	v=${nf_val[i]}
@@ -6162,9 +6166,19 @@ sfilt=$(printf '%s' "$sfilt" | scrub)
 sskip=$(printf '%s' "$sskip" | scrub)
 rflt=$(printf '%s' "${sfltname:-}" | scrub)   # the filter the finished line's short markers name (H7)
 
-# an overlap filter, so a job that started days ago and ended inside the window
-# is returned - which is the whole point.  Never --state: that redefines -S/-E
-# from "overlapped the window" to "was in that state during it".
+# The block's question: which jobs ended since SQ_SINCE.  Asked as -s with
+# every final state accounting stores, so slurmdbd answers exactly that: a
+# job in one of them whose End lies in the window, whenever it started
+# (as_mysql_jobacct_process.c:429-452, one clause per state :1358-1376).  -S
+# and -E alone ask another question, which jobs overlapped the window, and
+# need an eligible time before its end for that (:1666-1677): a job cancelled
+# while held, waiting on a dependency or throttled in its array never got one
+# (Eligible Unknown) and was missing.  The list is the block's final states,
+# final_states()'s DONE: sacct's 15 less PD R S (still in the queue), RQ and
+# RS (an attempt requeued or resized, its job still going).  slurmdbd hides
+# RV without -D (:1380), so it never comes back; listed all the same, so the
+# two lists stay one.  The caller's -t never reaches sacct (below).
+sacct_final=CD,CA,F,TO,NF,PR,BF,DL,OOM,RV
 since=$(printf '%s' "${SQ_SINCE:-now-2hours}" | scrub 40)
 [ -n "$since" ] || since=now-2hours
 case $since in
@@ -6188,7 +6202,7 @@ rsrc=none; rwhy=$sskip rwhy_real=$sskip; rerr= rerr_real=; rwhyc=
 if [ "$recent" != 0 ] && [ -z "$sskip" ]; then
 	aflag=(-a); [ "$suser" = 0 ] || aflag=()
 	SLURM_TIME_FORMAT=standard SLURM_BITSTR_LEN=0 collect recent \
-		sacct -p --delimiter="$nonce2" -n -S "$since" -E now \
+		sacct -p --delimiter="$nonce2" -n -s "$sacct_final" -S "$since" -E now \
 		"${aflag[@]+"${aflag[@]}"}" "${sargs[@]+"${sargs[@]}"}" ${sarray:+"$sarray"} \
 		${slocal:+"$slocal"} ${sfed:+"$sfed"} -o JobID,User,State,ExitCode,Elapsed,End,NodeList,JobName
 	se=$?

@@ -350,7 +350,51 @@ function render(   rec, out, KR, name) {
     return
   }
   parse_fields(cur_text, rec)
+  if (tool == "sacct" && !sacct_returns(rec)) return
   render_rec(rec)
+}
+# ---- sacct: which jobs the question returns (as_mysql_jobacct_process.c) ----
+# A record is a job's row (JobID without a ".") or a step's (its job's id, a
+# "." and the step).  slurmdbd picks the jobs, then fetches each one's steps
+# (:885, :932-937), so a step row goes with its job's: one not returned
+# takes its steps with it.  The window question (-S without -s and without
+# -j, STUB_SACCT_WINDOW) returns a job only with an eligible time before the
+# window's end (:1666-1677): a record whose Eligible is Unknown (0, or
+# INFINITE for a throttled array's remainder, parse_time.c:658) or a time
+# not before the stub's now is not returned.  A record without Eligible was
+# eligible (every fixture written before this rule).  -s LIST (-S/-E given)
+# returns the jobs that ended in the window in one of those states, whatever
+# their eligible time (:1358-1376, :429-452): a job row whose State (its first
+# word) is not in LIST is not returned.  End is not compared: a fixture
+# writes only jobs that ended in the window.
+function sacct_returns(rec,   id, dot, st, e, t, L, n, i) {
+  id = ("jobid" in rec) ? rec["jobid"] : DEF["jobid"]
+  if ((dot = index(id, ".")) > 0)
+    return !(substr(id, 1, dot - 1) in NOTRETURNED)
+  if (ENVIRON["STUB_SACCT_WINDOW"] == "1") {
+    e = ("eligible" in rec) ? rec["eligible"] : ("eligible" in DEF) ? DEF["eligible"] : ""
+    if (e == "Unknown") { NOTRETURNED[id] = 1; return 0 }
+    if (e != "") {
+      if (e !~ /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}$/) refuse(where() ": Eligible '" e "' is neither Unknown nor a time")
+      t = e; gsub(/[-T:]/, " ", t)
+      if (mktime(t) >= stubnow()) { NOTRETURNED[id] = 1; return 0 }
+    }
+  }
+  if (ENVIRON["STUB_SACCT_STATES"] != "") {
+    if (!SLISTN) {
+      SLISTN = split(ENVIRON["STUB_SACCT_STATES"], L, ",")
+      split("PENDING PD RUNNING R SUSPENDED S COMPLETED CD CANCELLED CA FAILED F TIMEOUT TO NODE_FAIL NF PREEMPTED PR BOOT_FAIL BF DEADLINE DL OUT_OF_MEMORY OOM RESIZING RS REQUEUED RQ REVOKED RV", n, " ")
+      for (i = 1; i in n; i += 2) { SCODE[n[i]] = n[i+1]; SCODE[n[i+1]] = n[i+1] }
+      for (i = 1; i <= SLISTN; i++) {
+        if (!(L[i] in SCODE)) refuse("sacct -s: state '" L[i] "' is not emulated")
+        SWANT[SCODE[L[i]]] = 1
+      }
+    }
+    st = ("state" in rec) ? rec["state"] : DEF["state"]
+    sub(/ .*/, "", st)
+    if (!((st in SCODE) && (SCODE[st] in SWANT))) { NOTRETURNED[id] = 1; return 0 }
+  }
+  return 1
 }
 # scontrol -o show node LIST (N11 h): per element of LIST in order the record
 # of that name (an element twice, twice, as Slurm prints it), else "Node
