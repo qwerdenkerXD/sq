@@ -2586,8 +2586,139 @@ bell_fixture() {   # bell_fixture: a job of alice's that FAILED a minute ago, no
 		"$fixtures/_common/sacct-defaults" > "$d/sacct"
 	printf '%s' "$d"
 }
-bell_run() {       # bell_run FIXTURE [VAR=value...]: sq on a pty, the bell on
-	BELL=1 PTY=1 PTY_ROWS=40 PTY_COLS=100 sq_run "$1" TERM=xterm-256color "${@:2}" --
+# bell_run FIXTURE [VAR=value...] [-- sq args]: sq on a pty, the bell on.  The
+# stub's clock stands still for the whole case (PIN_NOW, unless the case set
+# one): a real End never moves, but a \{now-X} read again a second later is a
+# later End, which the bell takes for a new attempt and rings for
+bell_pin() {   # BELL_NOW: the stub's now for the whole case, on the clock --at shifts
+	[ "${BELL_NOW_FOR-}" = "$T_NAME" ] || BELL_NOW_FOR=$T_NAME BELL_NOW=$((EPOCHSECONDS + ${CLOCK_AT_SHIFT:-0}))
+}
+bell_run() {
+	local fx=$1; shift
+	local -a envs=(); while [ $# -gt 0 ] && [ "$1" != -- ]; do envs+=("$1"); shift; done
+	[ $# -gt 0 ] && shift
+	bell_pin; local PIN_NOW=${PIN_NOW:-$BELL_NOW}
+	BELL=1 PTY=1 PTY_ROWS=40 PTY_COLS=100 sq_run "$fx" TERM=xterm-256color "${envs[@]+"${envs[@]}"}" -- "$@"
+}
+# bell_fx NAME SACCT-RECORD...: a fixture of fsill's finished jobs, those
+# records, beside a queue running 13280 of fsill
+bell_fx() {
+	local d=$T_DIR/fx-$1; shift; mkdir -p "$d"
+	printf '@include %s\n' "$fixtures/_common/sinfo-two-idle" > "$d/sinfo"
+	printf '@include %s\n' "$fixtures/_common/passwd-bioserver" > "$d/passwd"
+	printf '@include %s\ni=13280; j=train; u=fsill; A=13280; tres_alloc=cpu=1,mem=4G,node=1\n' "$fixtures/_common/squeue-defaults" > "$d/squeue"
+	{ printf '@include %s\n@defaults User=fsill\n' "$fixtures/_common/sacct-defaults"; printf '%s\n' "$@"; } > "$d/sacct"
+	printf '%s' "$d"
+}
+c_bell_requeue() {
+	T_TITLE="a requeued job rings once per attempt that ends badly: its NODE_FAIL attempt, then its later FAILED one; each again silent, and so is the older attempt shown again"
+	local a b home=$T_DIR/home
+	# newest record first, as sacct orders them: the running attempt, then the one that ended
+	a=$(bell_fx rq1 'JobID=13280; JobName=train; State=RUNNING; ExitCode=0:0; Elapsed=00:02:00; End=Unknown; NodeList=node01' \
+		'JobID=13280; JobName=train; State=NODE_FAIL; ExitCode=0:0; Elapsed=00:12:00; End=\{now-3m30s}; NodeList=node02' \
+		'JobID=13280.batch; User=; JobName=batch; State=CANCELLED; ExitCode=0:9; Elapsed=00:12:00; End=\{now-3m30s}; NodeList=node02')
+	b=$(bell_fx rq2 'JobID=13280; JobName=train; State=FAILED; ExitCode=1:0; Elapsed=00:02:00; End=\{now-1m30s}; NodeList=node01' \
+		'JobID=13280.batch; User=; JobName=batch; State=FAILED; ExitCode=1:0; Elapsed=00:02:00; End=\{now-1m30s}; NodeList=node01')
+	bell_run "$a" SQ_BELL_USER=fsill HOME="$home"
+	need "attempt 1, NODE_FAIL, while the job runs again: shown, one bell" eval 'rc_is 0 && [ "$(bels)" -eq 1 ] && rows recent | grep -qE "^ +13280 +train +NODE_FAIL "'
+	bell_run "$a" SQ_BELL_USER=fsill HOME="$home"
+	need "attempt 1 again: silent" eval 'rc_is 0 && [ "$(bels)" -eq 0 ]'
+	bell_run "$b" SQ_BELL_USER=fsill HOME="$home"
+	need "attempt 2, FAILED, a later End: shown, one bell" eval 'rc_is 0 && [ "$(bels)" -eq 1 ] && rows recent | grep -qE "^ +13280 +train +FAILED "'
+	bell_run "$b" SQ_BELL_USER=fsill HOME="$home"
+	need "attempt 2 again: silent" eval 'rc_is 0 && [ "$(bels)" -eq 0 ]'
+	bell_run "$a" SQ_BELL_USER=fsill HOME="$home"
+	need "attempt 1 shown again: silent, and the End remembered stays attempt 2's" eval 'rc_is 0 && [ "$(bels)" -eq 0 ]'
+	bell_run "$b" SQ_BELL_USER=fsill HOME="$home"
+	need "attempt 2 shown again after it: silent" eval 'rc_is 0 && [ "$(bels)" -eq 0 ]'
+}
+c_bell_own_end() {
+	T_TITLE="each id of a folded group against its own End, not the newest of the group: sq -x and sq sharing the memory stay silent, and so does a task's older attempt joining its array's group"
+	local a b c home=$T_DIR/home n
+	a=$(bell_fx fm 'JobID=13290_1; JobName=arr; State=FAILED; ExitCode=1:0; Elapsed=00:01:00; End=\{now-5m}; NodeList=node01' \
+		'JobID=13290_2; JobName=arr; State=FAILED; ExitCode=1:0; Elapsed=00:01:00; End=\{now-2m}; NodeList=node01')
+	bell_run "$a" SQ_BELL_USER=fsill HOME="$home" -- -x
+	need "sq -x: one bell" eval 'rc_is 0 && [ "$(bels)" -eq 1 ]'
+	for n in 1 2; do
+		bell_run "$a" SQ_BELL_USER=fsill HOME="$home"
+		need "sq, folded, round $n: one row 13290_[1-2], silent" eval 'rc_is 0 && [ "$(bels)" -eq 0 ] && rows recent | grep -qF "13290_[1-2]"'
+		bell_run "$a" SQ_BELL_USER=fsill HOME="$home" -- -x
+		need "sq -x, round $n: silent" eval 'rc_is 0 && [ "$(bels)" -eq 0 ]'
+	done
+	# task 1 FAILED after a NODE_FAIL; the user requeues it, so its newest
+	# matching record is the older NODE_FAIL one again, now the newest End of
+	# the group it shares with task 2
+	b=$(bell_fx rj1 'JobID=13295_1; JobName=arr; State=FAILED; ExitCode=1:0; Elapsed=00:01:00; End=\{now-2m}; NodeList=node01' \
+		'JobID=13295_2; JobName=arr; State=NODE_FAIL; ExitCode=0:0; Elapsed=00:03:00; End=\{now-6m}; NodeList=node02')
+	c=$(bell_fx rj2 'JobID=13295_1; JobName=arr; State=NODE_FAIL; ExitCode=0:0; Elapsed=00:03:00; End=\{now-4m}; NodeList=node02' \
+		'JobID=13295_2; JobName=arr; State=NODE_FAIL; ExitCode=0:0; Elapsed=00:03:00; End=\{now-6m}; NodeList=node02')
+	bell_run "$b" SQ_BELL_USER=fsill HOME="$T_DIR/home2"
+	need "13295_1 FAILED, 13295_2 NODE_FAIL: one bell" eval 'rc_is 0 && [ "$(bels)" -eq 1 ]'
+	bell_run "$c" SQ_BELL_USER=fsill HOME="$T_DIR/home2"
+	need "13295_1 back to its NODE_FAIL attempt, folded with 13295_2: silent" eval 'rc_is 0 && [ "$(bels)" -eq 0 ] && rows recent | grep -qF "13295_[1-2]"'
+}
+c_bell_age_horizon() {
+	T_TITLE="the memory ages out at 24 h, or at SQ_BELL_HORIZON if longer: a 25 h old failure that SQ_SINCE still shows rings once, then stays silent"
+	local a home=$T_DIR/home
+	a=$(bell_fx ah 'JobID=13270; JobName=old; State=FAILED; ExitCode=1:0; Elapsed=00:01:00; End=\{now-25h}; NodeList=node01')
+	bell_run "$a" SQ_BELL_USER=fsill HOME="$home" SQ_BELL_HORIZON=100000 SQ_SINCE=now-2days
+	need "first: shown, one bell" eval 'rc_is 0 && [ "$(bels)" -eq 1 ] && rows recent | grep -qE "^ +13270 "'
+	bell_run "$a" SQ_BELL_USER=fsill HOME="$home" SQ_BELL_HORIZON=100000 SQ_SINCE=now-2days
+	need "again: silent, the 25 h old entry kept" eval 'rc_is 0 && [ "$(bels)" -eq 0 ]'
+}
+c_bell_fallback_key() {
+	T_TITLE="an array task rung via sacct (13258_4) stays silent when a refresh falls back to squeue -t all, which names it by its own id (13262): the bell keys it ArrayJobID_ArrayTaskID"
+	local a b home=$T_DIR/home
+	a=$(bell_fx fk1 'JobID=13258_4; JobName=arr; State=FAILED; ExitCode=1:0; Elapsed=00:01:00; End=\{now-1m30s}; NodeList=node01')
+	b=$T_DIR/fx-fk2; cp -r "$a" "$b"
+	printf '@stderr sacct: error: Problem talking to the database: Connection refused\n@exit 1\n' > "$b/sacct"
+	printf '@include %s\nJobID=13262; ArrayJobID=13258; ArrayTaskID=4; StateCompact=F; State=FAILED; exit_code=1:0; UserName=fsill; Name=arr; EndTime=\\{now-1m30s}\n' \
+		"$fixtures/_common/squeue-all-defaults" > "$b/squeue-all"
+	bell_run "$a" SQ_BELL_USER=fsill HOME="$home"
+	need "sacct: one bell, remembered as 13258_4" eval 'rc_is 0 && [ "$(bels)" -eq 1 ] && grep -q "^13258_4	" "$home/.cache/sq/alerted"'
+	bell_run "$b" SQ_BELL_USER=fsill HOME="$home"
+	need "the fallback: the task shown, silent" eval 'rc_is 0 && [ "$(bels)" -eq 0 ] && has "recent only" && rows recent | grep -q FAILED'
+}
+c_bell_het() {
+	T_TITLE="a het job's two failed components ring once and stay silent; a later End of one component rings"
+	local a b home=$T_DIR/home
+	a=$(bell_fx het 'JobID=13300+0; JobName=het; State=FAILED; ExitCode=1:0; Elapsed=00:01:00; End=\{now-2m}; NodeList=node01' \
+		'JobID=13300+1; JobName=het; State=FAILED; ExitCode=1:0; Elapsed=00:01:00; End=\{now-2m}; NodeList=node02')
+	b=$(bell_fx het2 'JobID=13300+0; JobName=het; State=FAILED; ExitCode=1:0; Elapsed=00:01:00; End=\{now-1m}; NodeList=node01' \
+		'JobID=13300+1; JobName=het; State=FAILED; ExitCode=1:0; Elapsed=00:01:00; End=\{now-2m}; NodeList=node02')
+	bell_run "$a" SQ_BELL_USER=fsill HOME="$home"
+	need "both components: one bell, both remembered" eval 'rc_is 0 && [ "$(bels)" -eq 1 ] && [ "$(grep -c "^13300+" "$home/.cache/sq/alerted")" -eq 2 ]'
+	bell_run "$a" SQ_BELL_USER=fsill HOME="$home"
+	need "again: silent" eval 'rc_is 0 && [ "$(bels)" -eq 0 ]'
+	bell_run "$b" SQ_BELL_USER=fsill HOME="$home"
+	need "component 0 with a later End: one bell" eval 'rc_is 0 && [ "$(bels)" -eq 1 ]'
+}
+c_bell_oldstate() {
+	T_TITLE="a memory written by the bell before this rule (each id of a folded group with the newest End of the group; under -x its own) keeps sq and sq -x silent"
+	local a h1=$T_DIR/h1 h2=$T_DIR/h2
+	bell_pin
+	a=$(bell_fx os 'JobID=13290_1; JobName=arr; State=FAILED; ExitCode=1:0; Elapsed=00:01:00; End=\{now-5m}; NodeList=node01' \
+		'JobID=13290_2; JobName=arr; State=FAILED; ExitCode=1:0; Elapsed=00:01:00; End=\{now-2m}; NodeList=node01' \
+		'JobID=13291; JobName=one; State=TIMEOUT; ExitCode=0:0; Elapsed=00:01:00; End=\{now-1m}; NodeList=node01')
+	mkdir -p "$h1/.cache/sq" "$h2/.cache/sq"
+	printf '13290_1\t%d\n13290_2\t%d\n13291\t%d\n' $((BELL_NOW - 120)) $((BELL_NOW - 120)) $((BELL_NOW - 60)) > "$h1/.cache/sq/alerted"
+	printf '13290_1\t%d\n13290_2\t%d\n13291\t%d\n' $((BELL_NOW - 300)) $((BELL_NOW - 120)) $((BELL_NOW - 60)) > "$h2/.cache/sq/alerted"
+	bell_run "$a" SQ_BELL_USER=fsill HOME="$h1"
+	need "folded, on the folded memory: silent" eval 'rc_is 0 && [ "$(bels)" -eq 0 ]'
+	bell_run "$a" SQ_BELL_USER=fsill HOME="$h1" -- -x
+	need "-x, on that memory: silent" eval 'rc_is 0 && [ "$(bels)" -eq 0 ]'
+	bell_run "$a" SQ_BELL_USER=fsill HOME="$h2"
+	need "folded, on the -x memory: silent" eval 'rc_is 0 && [ "$(bels)" -eq 0 ]'
+}
+c_bell_stale_attempt() {
+	T_TITLE="a later attempt rings only within SQ_BELL_HORIZON: a NODE_FAIL 3 h ago and its FAILED attempt 2 h ago, each first seen stale, stay silent"
+	local a b home=$T_DIR/home
+	a=$(bell_fx sl1 'JobID=13281; JobName=t; State=NODE_FAIL; ExitCode=0:0; Elapsed=00:12:00; End=\{now-3h}; NodeList=node02')
+	b=$(bell_fx sl2 'JobID=13281; JobName=t; State=FAILED; ExitCode=1:0; Elapsed=00:12:00; End=\{now-2h}; NodeList=node02')
+	bell_run "$a" SQ_BELL_USER=fsill HOME="$home" SQ_SINCE=now-5hours
+	need "NODE_FAIL 3 h ago: silent, remembered" eval 'rc_is 0 && [ "$(bels)" -eq 0 ] && grep -q "^13281	" "$home/.cache/sq/alerted"'
+	bell_run "$b" SQ_BELL_USER=fsill HOME="$home" SQ_SINCE=now-5hours
+	need "FAILED 2 h ago, a later End: silent" eval 'rc_is 0 && [ "$(bels)" -eq 0 ]'
 }
 c_bell_text() {
 	T_TITLE="SQ_BELL_USER, SQ_BELL_ALL and an XDG_CACHE_HOME holding '\\n' reach the bell byte for byte"
@@ -9607,11 +9738,11 @@ shown	if (strftime("%F", ep) == strftime("%F", systime())) return strftime("%H:%
 shown	if (strftime("%Y", ep) == strftime("%Y", systime())) {
 shown	return month[strftime("%m", ep) + 0] strftime("%d %H:%M", ep)
 shown	return strftime("%Y-%m-%d", ep)
-slurm	cut = systime() - 86400                             # at 24h; lines without
+slurm	cut = systime() - (horizon > 86400 ? horizon : 86400)   # at 24h, or the horizon if longer
 shown	lo = ago(systime() - rend[g])             # apart must not claim one of their
 shown	hi = rmin[g] ? ago(systime() - rmin[g]) : lo        # times for the whole group
-slurm	if (!(gi[j] in rung) && rend[r] > systime() - horizon) ding = 1
-slurm	rung[gi[j]] = rend[r] ? rend[r] : systime()'
+slurm	if (bellend > systime() - horizon) ding = 1
+slurm	rung[bellid] = bellend ? bellend : systime()'
 # clock_lines FILE: its lines that read a clock, comments aside, trimmed
 clock_lines() {
 	gawk '
@@ -14590,7 +14721,7 @@ c_help_goldens() {
 # pins.sh, 99 phrases; and SQ_TIMEOUT's own rule, as the code reads it): each
 # on its screen at 80 columns, wrapped or not
 c_help_pins() {   # A10
-	T_TITLE="125 phrases, each on the screen of the help it belongs to; none of the marks BANG retired"
+	T_TITLE="128 phrases, each on the screen of the help it belongs to; none of the marks BANG retired"
 	local screen phrase n=0 f
 	while IFS=$'\t' read -r screen phrase; do
 		f=$T_DIR/screen-${screen// /_}
@@ -14628,6 +14759,9 @@ help finished	and so is one that ended before it ever ran, for example one cance
 help finished	until a later attempt finishes or SQ_SINCE no longer reaches back to it
 help finished	of a requeued job only its new attempt
 help finished	one row per task of a remainder that ended before it ran
+help bell	rings the terminal bell once, and again when a later attempt of a requeued job ends badly
+help bell	the end time it last rang for
+help bell	aged out after 24 h, or SQ_BELL_HORIZON if longer
 help columns	numbers are never cut while anything else can give
 help columns	Start estimates: a pending job shows
 help columns	An estimate shows whole or not at all
@@ -14724,7 +14858,7 @@ help nodes	▒ dim in its bar's colour
 help slurm	0, and anything else (' 3', +3), means 5
 help env	SQ_TIMEOUT only digits with one dot at most, so ' 3' and '+3' mean 5
 PINS
-	need "125 phrases checked ($n)" [ "$n" = 125 ]
+	need "128 phrases checked ($n)" [ "$n" = 128 ]
 	# BANG AC11: no sentence of bs's !, v2's >= or v3's <= left, no %m for a job without a total
 	for screen in "help memory" "help nodes" "help efficiency" "help slurm" help; do
 		f=$T_DIR/screen-${screen// /_}
@@ -15041,7 +15175,7 @@ EOS
 cases=(
 	empty mixed array_fold fold_split drain_reason hostile_names trailing_junk
 	squeue_fails squeue_hangs squeue_ignores_term collector_killed tool_missing timeout_leading_zero squeue_garbage queue_cut both_fail
-	finished user_filter backslash_text control_text scrub_sites scrub_not_utf8 scrub_bounded scrub_counts scrub_read_bound scrub_sigpipe scrub_stream tables_not_utf8 tables_pass_cost tables_c1 width_table wide_clip wide_twin_text wide_twin_seps wide_twin_ascii wide_compact_fin wide_compact_fin_c fin_caption_fills wide_fin_cut wide_twin_parts wide_c_floor wide_c_mode locale_big5 wide_tmux bidi_sites silent_failure real_reason_wins bell_text bell_not_utf8 bell_statedir bell_notty bell_probe_killed bell_state_odd centre sacct_fallback sacct_flags fin_noneligible fin_requeued stub_sacct_questions
+	finished user_filter backslash_text control_text scrub_sites scrub_not_utf8 scrub_bounded scrub_counts scrub_read_bound scrub_sigpipe scrub_stream tables_not_utf8 tables_pass_cost tables_c1 width_table wide_clip wide_twin_text wide_twin_seps wide_twin_ascii wide_compact_fin wide_compact_fin_c fin_caption_fills wide_fin_cut wide_twin_parts wide_c_floor wide_c_mode locale_big5 wide_tmux bidi_sites silent_failure real_reason_wins bell_text bell_not_utf8 bell_statedir bell_notty bell_probe_killed bell_state_odd bell_requeue bell_own_end bell_stale_attempt bell_age_horizon bell_fallback_key bell_het bell_oldstate centre sacct_fallback sacct_flags fin_noneligible fin_requeued stub_sacct_questions
 	refuse_t_empty refuse_states_eq state_filter_queue_only accept_S_empty refuse_s refuse_json refuse_O
 	colour layout_size
 	pending_range pending_commas pending_throttle pending_throttle_wide pending_no_id_column

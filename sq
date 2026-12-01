@@ -5036,8 +5036,9 @@ help_screen_bell() { cat <<'HELP_SCREEN_EOF'
 
 = Discussion:
 > A job of yours that newly ends badly, FAILED, TIMEOUT, OUT_OF_MEMORY,
-> NODE_FAIL, DEADLINE or BOOT_FAIL, rings the terminal bell once.  Other
-> people's jobs don't.  The bell follows STATE, not EXIT: a COMPLETED job
+> NODE_FAIL, DEADLINE or BOOT_FAIL, rings the terminal bell once, and again
+> when a later attempt of a requeued job ends badly.  Other people's jobs
+> don't.  The bell follows STATE, not EXIT: a COMPLETED job
 > whose step ran out of memory shows 0/oom but stays quiet.  A screen that
 > did not reach its reader (a closed pipe, a full disk) neither rings nor is
 > remembered, so the next run that does rings.  It rings only
@@ -5046,10 +5047,11 @@ help_screen_bell() { cat <<'HELP_SCREEN_EOF'
 > unknown user never rings and is never remembered, and with no controlling
 > terminal the bell is skipped.
 
-> The bell keeps a little state: <jobid><tab><end time> lines in
-> ~/.cache/sq/alerted, added to and aged out after 24 h, never pruned just
-> because one run looked at fewer jobs, and replaced atomically so two
-> running copies cannot tear it.  The directory is $XDG_CACHE_HOME/sq when
+> The bell keeps a little state: <jobid><tab><the end time it last rang
+> for> lines in ~/.cache/sq/alerted, added to and aged out after 24 h, or
+> SQ_BELL_HORIZON if longer, never pruned just because one run looked at
+> fewer jobs, and replaced atomically so two running copies cannot tear it.
+> The directory is $XDG_CACHE_HOME/sq when
 > that is an absolute path, else ~/.cache/sq (memreadings lives there too: sq
 > help memory); with no absolute HOME either, or a directory sq cannot write
 > in, sq keeps no state and the bell stays off.
@@ -7431,7 +7433,8 @@ BEGIN{
   split("JOBID NAME STATE EXIT ELAPSED AGO", rhd, " ")
   split("0 0 0 1 1 1", rrt, " ")                          # right-aligned?
   if (bell && hastty) {                                 # id<TAB>end, aged out
-    cut = systime() - 86400                             # at 24h; lines without
+    cut = systime() - (horizon > 86400 ? horizon : 86400)   # at 24h, or the horizon if longer
+                                                        # (an entry gone is new again); lines without
     while ((getline ln < statef) > 0) {                 # a tab are a pre-1.1
       sep = index(ln, "\t")                             # file, and expire with it
       if (!sep) continue
@@ -7578,6 +7581,7 @@ ENDFILE   {                     # unreadable (our format never took effect, e.g.
   dkey[dq]=F[2]; dcxl[dq]=""
   dsec[dq]=dur(F[5])
   dend[dq]=epoch(F[6]); daj[dq]=F[7]; dat[dq]=F[8]; duser[dq]=F[9]
+  if (F[8] ~ /^[0-9]+$/) bkey[dq] = F[7] "_" F[8]   # the bell keys a task as sacct names it
 }
 
 END{
@@ -7686,7 +7690,8 @@ END{
     ex = jrc(did[r]) ":" jsg(did[r])            # raw, labelled by exset
     grows[g]++
     gex[g]  = (grows[g] > 1 ? gex[g]  "," : "") ex
-    gids[g] = (grows[g] > 1 ? gids[g] "," : "") did[r]
+    bid[g, grows[g]] = (r in bkey) ? bkey[r] : did[r]   # the bell: each id, as sacct names it,
+    bend[g, grows[g]] = dend[r]                           # and its own End
     if (!((g SUBSEP dat[r]) in gseen)) {        # ×N counts DISTINCT task ids, so no
       gseen[g SUBSEP dat[r]] = 1                # step row or repeated row can inflate
       gtsk[g] = (gcnt[g] ? gtsk[g] "," : "") dat[r]
@@ -8167,13 +8172,20 @@ END{
     if (more) out[++o] = sprintf("%s%s+%d more%s", lm, e("2"), more, e("0"))
   }
 
+  # A failed id rings when it is new, or when its End is later than the End it
+  # rang for: a new attempt, after a requeue, that failed again.  Each id
+  # against its own End, never the newest End of its group (a fold would
+  # otherwise read the End of an older task as later), and only within the
+  # horizon; the End kept is never lowered, so an older attempt shown again
+  # stays silent
   if (bell && hastty)                           # every failure, displayed or not
     for (r=1; r<=d; r++)                        # ... but never an unknown user
       if (BAD[rst[r]] && guser[r] != "" && (bellall || guser[r] == me)) {
-        nid = split(gids[r], gi, ",")
-        for (j=1; j<=nid; j++) {
-          if (!(gi[j] in rung) && rend[r] > systime() - horizon) ding = 1
-          rung[gi[j]] = rend[r] ? rend[r] : systime()
+        for (j=1; j<=grows[r]; j++) {
+          bellid = bid[r, j]; bellend = bend[r, j]
+          if ((bellid in rung) && bellend <= rung[bellid]) continue
+          if (bellend > systime() - horizon) ding = 1
+          rung[bellid] = bellend ? bellend : systime()
         }
       }
 
