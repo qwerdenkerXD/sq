@@ -3130,9 +3130,12 @@ function why_pending(q, r,   reason, p, m, v) {
   # Not the dashboard's kind: it files RD by its state, never by pend_kind
   else if (reason ~ /^Reservation .+ was deleted$/) release_hint("act", "its reservation was deleted, so Slurm held it")
   else if (reason == "JobHeldAdmin") wl(vword(v, "an admin held it; only an admin can release it"))
+  # a requeue sets the begin time itself, to about 2 minutes on
+  # (job_mgr.c:16473-16490), and sq cannot tell that from a --begin: both
   else if (reason == "BeginTime")
-    wl(vword(v, isepoch(R[q, "StartTime"]) && R[q, "StartTime"] > NOW ? "it asked not to start before " stamp(R[q, "StartTime"]) " (--begin)" \
-                                                                      : "its begin time has passed; the scheduler starts it on a next pass"))
+    wl(vword(v, !(isepoch(R[q, "StartTime"]) && R[q, "StartTime"] > NOW) ? "its begin time has passed; the scheduler starts it on a next pass" \
+              : R[q, "RestartCnt"] + 0 > 0 ? "not before " stamp(R[q, "StartTime"]) ": Slurm's short wait after a requeue, or its --begin" \
+                                           : "it asked not to start before " stamp(R[q, "StartTime"]) " (--begin)"))
   else if (reason == "JobArrayTaskLimit")
     wl(vword(v, match(TASKS_EXPR, /%([0-9]+)$/, m) ? "its array runs at most " m[1] (m[1] + 0 == 1 ? " task" : " tasks") " at once; this one starts when one of them ends" \
                                                    : "its array runs only so many tasks at once; this one starts when one of them ends"))

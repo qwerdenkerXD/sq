@@ -10058,6 +10058,11 @@ c_why_pending() {   # W1, V7, V8, J3, J5
 	d=$(pend_fx begin Reason=BeginTime 'StartTime=\{epoch+2h30m}')
 	why_run "$d" -- --no-color job 800
 	need "BeginTime ahead: its date" eval 'rc_is 0 && why_lines | head -n 1 | grep -qxE "  waits its turn: it asked not to start before [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} \(--begin\)"'
+	d=$(pend_fx begin-rq Reason=BeginTime 'StartTime=\{epoch+90s}' RestartCnt=1)
+	why_run "$d" -- --no-color job 800
+	need "BeginTime ahead after a requeue (W3): Slurm's short wait, or its --begin" eval '
+		rc_is 0 && why_lines | head -n 1 | grep -qxE "  waits its turn: not before [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}: Slurm'"'"'s short wait after a requeue, or its --begin"'
+	need "... its begin time passed: as before" pend_why "Reason=BeginTime RestartCnt=1" "waits its turn: its begin time has passed; the scheduler starts it on a next pass"
 	need "None"        pend_why "Reason=None" "waits its turn: the scheduler has not looked at it yet"
 	need "Prolog"      pend_why "Reason=Prolog" "waits its turn: its node runs the prolog; it is about to start"
 	need "Cleaning"    pend_why "Reason=Cleaning" "waits its turn: Slurm still cleans up after its previous run"
@@ -10957,7 +10962,11 @@ c_rh_released() {
 	need "released, Priority: the job ahead, by its own priority in the answer" eval '
 		rc_is 0 && has "  state       REQUEUE_HOLD (Priority)" && lacks "held after a requeue" && why_has "  waits its turn: 1 job submitted before it comes first" && lacks "the jobs ahead are unknown" && ! why_lines | grep -qE "11961|11962|11967|11970"'
 	why_run rh-rel-begin-11964 -- --no-color job 11964
-	need "released, BeginTime: the why as any pending job's" eval 'rc_is 0 && why_lines | grep -qF "(--begin)" && lacks "held after a requeue"'
+	need "released, BeginTime, RestartCnt 5 (W3): a requeue's own wait or a --begin, both said" eval '
+		rc_is 0 && why_lines | head -n 1 | grep -qxE "  waits its turn: not before [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}: Slurm'"'"'s short wait after a requeue, or its --begin" &&
+		lacks "it asked not to start" && lacks "held after a requeue"'
+	why_run rh-rel-begin-11964 -- --color job 11964
+	need "... in colour: waits its turn in green" eval 'rc_is 0 && grep -qF "$(printf "\033[32mwaits its turn\033[0m: not before ")" "$OUT" && grep -qF ": Slurm'"'"'s short wait after a requeue, or its --begin" "$OUT"'
 	why_run rh-rel-dep-11964 -- --no-color job 11964
 	need "released, Dependency: the parents asked for, the parent's row" eval 'rc_is 0 && why_has "  waits its turn: it may start once 12000 has completed successfully" && why_has "    12000  PENDING · no start estimate"'
 	why_run rh-rel-badc-11964 -- --no-color job 11964
