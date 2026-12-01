@@ -11052,7 +11052,7 @@ c_array_unread_record() {
 # the status is no exit (WIFEXITED false), and sq reads it as 0/oom: out of
 # memory everywhere else.  A pair with an exit status keeps its exit
 c_failed_oom_mark() {
-	T_TITLE="a FAILED task whose pair is 0:125 (squeue's, or the fold of a FAILED row and a step OUT_OF_MEMORY) ran out of memory in sq job ARRAY's why and in sq job TASK's, never 'exit 0' or 'no exit code'; 1:125 keeps its exit 1, beside a step's signal too"
+	T_TITLE="a FAILED task whose pair is 0:125 (squeue's, or the fold of a FAILED row and a step OUT_OF_MEMORY) ran out of memory in sq job ARRAY's why and in sq job TASK's, never 'exit 0' or 'no exit code'; 1:125 keeps its exit 1, beside a step's signal too, the step's OOM under it"
 	local f want
 	# WHY2 W5d: the fold's OOM no longer hides the 15 the job's row recorded;
 	# both are said, the step that ran out of memory named
@@ -11083,9 +11083,9 @@ c_failed_oom_mark() {
 	# WHY2 fix 1, F1: the split only where no row recorded an exit; a job's
 	# exit 1 beside a step's signal and another's OOM reads as its exit
 	job_run failed-f10-s9-oom-11837 COLUMNS=120 -- --no-color job 11837
-	need "failed-f10-s9-oom (1:0, step 0 0:9, step 1 0:125): its exit 1, no signal" eval '
-		rc_is 0 && state_is "FAILED · exit 1/oom: out of memory" &&
-		[ "$(why_lines | head -n 1)" = "  exit 1: the program reported an error itself; its output should say which" ] && lacks "killed by"'
+	need "failed-f10-s9-oom (1:0, step 0 0:9, step 1 0:125): its exit 1, no signal, step 1's OOM under it (F2)" eval '
+		rc_is 0 && state_is "FAILED · exit 1/oom: out of memory" && lacks "killed by" &&
+		[ "$(why_lines | head -n 2)" = "$(printf "%s\n" "  exit 1: the program reported an error itself; its output should say which" "  step 1 ran out of memory")" ]'
 	# a FAILED 0:125 task joins the OUT_OF_MEMORY group
 	job_run arr-f0125-oom-11950 COLUMNS=200 -- --no-color job 11950
 	need "arr-f0125-oom: one group of two" eval '
@@ -11093,7 +11093,10 @@ c_failed_oom_mark() {
 	job_run arr-f10-oom-11950 COLUMNS=200 -- --no-color job 11950
 	need "arr-f10-oom: 1:125 keeps its exit 1 in the array" why_has "  1 failed with exit 1: 11950_1"
 	job_run arr-f10-oom-11950 COLUMNS=200 -- --no-color job 11950_1
-	need "arr-f10-oom: and in the task's why" eval 'rc_is 0 && state_is "FAILED · exit 1/oom: out of memory" && why_has "  exit 1: the program reported an error itself; its output should say which"'
+	# WHY2 W5c (fix 1, F2): the OOM under the exit, its step named
+	need "arr-f10-oom: and in the task's why, step 0's OOM under it" eval '
+		rc_is 0 && state_is "FAILED · exit 1/oom: out of memory" &&
+		[ "$(why_lines | head -n 2)" = "$(printf "%s\n" "  exit 1: the program reported an error itself; its output should say which" "  step 0 ran out of memory")" ]'
 	# OUT_OF_MEMORY itself, and the canceller before the mark, as before
 	job_run cxl-0-125-11837 COLUMNS=120 -- --no-color job 11837
 	need "cxl-0-125: the canceller still first" why_has "  the batch script was cancelled by its owner"
@@ -11298,7 +11301,12 @@ c_why_parent_array() {
 # goldens of 4dae676's sq job (EST left sq job as e59a6de had it), dates aside,
 # written by
 #   SQ_UNDER_TEST=<4dae676's sq> tests/run.sh --pin-frozen why_parent_own
-# Its accthang fixtures wait SQ_TIMEOUT (2 s) for sacct, so it is timed
+# Its accthang fixtures wait SQ_TIMEOUT (2 s) for sacct, so it is timed.  One
+# line is WHY2 W5c's, not 4dae676's: the ten whose why reads "exit 1: the
+# program reported an error itself" over a step's 0:125 (dep-oomstep,
+# dep-rawtask-acct, dep-rawtask-sq, dep-sqoomacct, range, raw-forgot, raw-sq,
+# task-forgot, task-sq, twoclause-ok) have "  step 0 ran out of memory" under
+# it, so after a re-pin from 4dae676 put back that line alone, from today's build
 s1gold=$here/goldens/s1
 c_why_parent_own() {   # S-v3 rule P: AC 9, the parents' own reports
 	T_TITLE="sq job PARENT on each fixture of rule P (the parent 11950, 11953, 11950_3 or 12000): stdout as before rule P, dates aside, and its rc and stderr"

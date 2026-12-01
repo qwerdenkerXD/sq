@@ -5,6 +5,7 @@ state and times
   ended     2026-10-30 04:06 (12m ago)
 why
   exit 1: the program reported an error itself; its output should say which
+  step 0 ran out of memory
 resources
   CPUs      16 allocated
   memory    64G allocated

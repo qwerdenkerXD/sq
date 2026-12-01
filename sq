@@ -3547,7 +3547,7 @@ function why_failed(q, r,   rc, sg, k, s, by, sname, rawrc, m, node) {
   # the OOM of the fold hides a signal a row recorded: both are said, the
   # step that ran out of memory named.  Only where no row recorded an exit:
   # one that did reads as its exit, below
-  else if (sg == 125 && !rc && (jid in JSIG)) { wl("killed by " signame(JSIG[jid])); wl((jid in JOOM) ? stepname(JOOM[jid]) " ran out of memory" : "it ran out of memory") }
+  else if (sg == 125 && !rc && (jid in JSIG)) { wl("killed by " signame(JSIG[jid])); wl(oom_said()) }
   else if (sg > 31 && sg != 125) {
     wl(sg == 53 ? "its script never started: Slurm could not open its output file" : "Slurm error " sg ((sg in SLERR) ? ": " SLERR[sg] : ""))
     if (sg == 53) wn("e.g. -o or -e names a directory that does not exist, or one it may not write to")
@@ -3575,8 +3575,13 @@ function why_failed(q, r,   rc, sg, k, s, by, sname, rawrc, m, node) {
   }
   else if (rc)        wl("exit " rc ": the program's own code; its output may say what it means")
   else                wl("Slurm marked it FAILED, but neither the job nor a step recorded an exit code")
+  # an exit beside the OOM of the fold (1:125: a step's OOM, after which srun
+  # exits 1, slurmstepd mgr.c:728-731, srun.c:226-227): the OOM said under it
+  if (by == "" && rc > 0 && sg == 125) wl(oom_said())
   why_tail()
 }
+# the OOM of the fold: the first step that recorded it, named
+function oom_said() { return ((jid in JOOM) ? stepname(JOOM[jid]) : "it") " ran out of memory" }
 # its output's last lines, as the shell read them (bounded, scrubbed), or why
 # there are none
 function why_tail(   info, which, me, host, k) {

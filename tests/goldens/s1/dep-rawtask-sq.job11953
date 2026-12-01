@@ -5,6 +5,7 @@ state and times
   ended     2026-10-30 04:06 (12m ago)
 why
   exit 1: the program reported an error itself; its output should say which
+  step 0 ran out of memory
   ↳ its output is not there; the job wrote it on fb2-bioinf-0
 resources
   CPUs      16 allocated
