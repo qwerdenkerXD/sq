@@ -11050,20 +11050,33 @@ c_array_unread_record() {
 # memory everywhere else.  A pair with an exit status keeps its exit
 c_failed_oom_mark() {
 	T_TITLE="a FAILED task whose pair is 0:125 (squeue's, or the fold of a FAILED row and a step OUT_OF_MEMORY) ran out of memory in sq job ARRAY's why and in sq job TASK's, never 'exit 0' or 'no exit code'; 1:125 keeps its exit 1"
-	local f
+	local f want
+	# WHY2 W5d: the fold's OOM no longer hides the 15 the job's row recorded;
+	# both are said, the step that ran out of memory named
 	for f in f0125 f015-oom; do
 		job_run arr-$f-11950 COLUMNS=200 -- --no-color job 11950
 		need "arr-$f: the array's why line is ran out of memory" eval 'rc_is 0 && why_has "  1 ran out of memory: 11950_1" && lacks "exit 0"'
 		job_run arr-$f-11950 COLUMNS=200 -- --no-color job 11950_1
-		need "arr-$f: the task's state 0/oom, its why line ran out of memory" eval '
-			rc_is 0 && state_is "FAILED · exit 0/oom: out of memory" && [ "$(why_lines | head -1)" = "  it ran out of memory" ] && lacks "neither the job nor a step"'
+		want="  it ran out of memory"; [ $f = f0125 ] || want=$(printf '%s\n' "  killed by signal 15 (SIGTERM, asked to terminate)" "  step 0 ran out of memory")
+		need "arr-$f: the task's state 0/oom, its why lines ran out of memory" eval '
+			rc_is 0 && state_is "FAILED · exit 0/oom: out of memory" && [ "$(why_lines | head -n $(wc -l <<< "$want"))" = "$want" ] && lacks "neither the job nor a step"'
 	done
 	# a plain job: the fold through a step, and squeue's own pair
 	for f in failed-f015-oom failed-f0125; do
 		job_run $f-11837 COLUMNS=120 -- --no-color job 11837
-		need "$f: a plain job's state 0/oom, its why line ran out of memory" eval '
-			rc_is 0 && state_is "FAILED · exit 0/oom: out of memory" && [ "$(why_lines | head -1)" = "  it ran out of memory" ] && lacks "neither the job nor a step"'
+		want="  it ran out of memory"; [ $f = failed-f0125 ] || want=$(printf '%s\n' "  killed by signal 15 (SIGTERM, asked to terminate)" "  step 0 ran out of memory")
+		need "$f: a plain job's state 0/oom, its why lines ran out of memory" eval '
+			rc_is 0 && state_is "FAILED · exit 0/oom: out of memory" && [ "$(why_lines | head -n $(wc -l <<< "$want"))" = "$want" ] && lacks "neither the job nor a step"'
 	done
+	# W5d: a SIGSEGV the job's row recorded beside a step's OOM: both, the step
+	# named; an extern step's OOM beside a SIGKILL: the same, by stepname
+	job_run failed-f011-oom-11837 COLUMNS=120 -- --no-color job 11837
+	need "failed-f011-oom: the SIGSEGV kept, step 0 named" eval '
+		rc_is 0 && state_is "FAILED · exit 0/oom: out of memory" &&
+		[ "$(why_lines | head -n 2)" = "$(printf "%s\n" "  killed by signal 11 (SIGSEGV, invalid memory access, a segmentation fault)" "  step 0 ran out of memory")" ]'
+	job_run failed-f09-extoom-11837 COLUMNS=120 -- --no-color job 11837
+	need "failed-f09-extoom: the SIGKILL kept, the extern step named" eval '
+		rc_is 0 && [ "$(why_lines | head -n 2)" = "$(printf "%s\n" "  killed by signal 9 (SIGKILL, killed outright)" "  extern ran out of memory")" ]'
 	# a FAILED 0:125 task joins the OUT_OF_MEMORY group
 	job_run arr-f0125-oom-11950 COLUMNS=200 -- --no-color job 11950
 	need "arr-f0125-oom: one group of two" eval '
@@ -11075,6 +11088,34 @@ c_failed_oom_mark() {
 	# OUT_OF_MEMORY itself, and the canceller before the mark, as before
 	job_run cxl-0-125-11837 COLUMNS=120 -- --no-color job 11837
 	need "cxl-0-125: the canceller still first" why_has "  the batch script was cancelled by its owner"
+}
+# WHY2 W5a, W5b: an end ahead of sq's clock has no age to say; a state
+# accounting has not seen end, of a job squeue does not list, says it may be
+# out of date, on a plain parent's row and on the job's own state line, as an
+# array's row has since X
+c_why_small_truths() {
+	T_TITLE="a parent's end ahead of sq's clock (squeue's or accounting's) says no age, never 'ended - ago'; accounting's RUNNING of a plain parent squeue does not list, and of the job itself, says maybe out of date, in colour too; while squeue answers only"
+	local lagged='maybe out of date: squeue does not list what accounting has not seen end'
+	parent_rows_are ended-ahead '    11950  FAILED · exit 1'
+	parent_rows_are ended-ahead-acct '    11950  FAILED · exit 1'
+	need "... nowhere '- ago'" eval '! plain | grep -qF -- "- ago"'
+	parent_rows_are lag-running '    11950  FAILED · exit 1 · ended 12m ago'
+	parent_rows_are acct-running "    11950  RUNNING · $lagged"
+	job_run acct-running-11963 COLUMNS=120 -- --color job 11963
+	need "acct-running --color: the state word coloured, the words after it plain" eval 'rc_is 0 && grep -qF "RUNNING$(printf "\033[0m") · $lagged" "$OUT"'
+	local d=$T_DIR/fx-acct-running-qdown
+	mkdir "$d"; for f in "$jfx"/acct-running-11963/*; do sed "s#\.\./\.\./_common#$fixtures/_common#" "$f" > "$d/${f##*/}"; done
+	printf '%s\n' '@stderr slurm_load_jobs error: Unable to contact slurm controller (connect failure)' '@exit 1' > "$d/squeue-all.11950"
+	job_run "$d" COLUMNS=120 -- --no-color job 11963
+	need "acct-running, the parent's squeue down: the RUNNING row, no lag words (squeue said nothing)" eval 'rc_is 0 && [ "$(parent_rows)" = "    11950  RUNNING" ]'
+	job_run "$d" COLUMNS=120 -- --no-color job 11950
+	need "sq job 11950, squeue down: the top note, no lag words" eval 'rc_is 0 && has "squeue did not answer; shown from accounting" && state_is "RUNNING on fb2-bioinf-0 (small)"'
+	job_run acct-running-11963 COLUMNS=120 -- --no-color job 11950
+	need "sq job 11950, accounting's RUNNING, squeue lists none: its state line says so" eval 'rc_is 0 && state_is "RUNNING on fb2-bioinf-0 (small) · $lagged"'
+	job_run acct-running-11963 COLUMNS=120 -- --color job 11950
+	need "... in colour: the same words, plain" eval 'rc_is 0 && grep -qF "RUNNING$(printf "\033[0m") on fb2-bioinf-0 (small) · $lagged" "$OUT"'
+	job_run running-own COLUMNS=120 -- --no-color job 11950
+	need "a running job squeue lists: no such words" eval 'rc_is 0 && state_is "RUNNING on fb2-bioinf (LocalQ)" && lacks "maybe out of date"'
 }
 # WHY2 W4: slurmctld sets exit 1 on a job it fails itself before it runs
 # (job_mgr.c:7872, 16123); never_started, the test of the rest of sq job, tells
@@ -15287,7 +15328,7 @@ cases=(
 	sub_dispatch sub_stray log_follow log_now log_not_regular log_syntax log_paths log_not_utf8 log_stream hostless_paths hostless_one_node
 	job_screens job_contract job_select job_branches job_own job_notes job_pss job_sources
 	why_screens why_clock_step why_calls why_tail why_tail_file why_not_utf8 why_ctl_o job_passes why_tail_hung clock_frozen clock_fail_read clock_inventory clock_at why_forged why_nodes_json why_nodes_figures why_pending why_dep
-	client_env nodes_none array_one_count array_over_counts array_why_norows array_other_states array_unread_record array_task_once special_exit held_form rd_two_forms why_rd_held why_queue_states why_ahead why_own_record rh_released no_utf8_cuts array_id_whole failed_oom_mark why_failed_never forgot_rc_one stderr_bounded_reads no_unset_args est_wait_rules why_parent why_parent_hang why_parent_bound why_parent_garbled why_parent_array why_parent_own job_width_docs dash_sinfo_env
+	client_env nodes_none array_one_count array_over_counts array_why_norows array_other_states array_unread_record array_task_once special_exit held_form rd_two_forms why_rd_held why_queue_states why_ahead why_own_record rh_released no_utf8_cuts array_id_whole failed_oom_mark why_failed_never why_small_truths forgot_rc_one stderr_bounded_reads no_unset_args est_wait_rules why_parent why_parent_hang why_parent_bound why_parent_garbled why_parent_array why_parent_own job_width_docs dash_sinfo_env
 	why_resources wide_job wide_job_ahead why_ended why_array why_budget why_parallel why_signals
 	opts_env_values opts_env_flags opts_flag_beats_env opts_env_refused opts_env_inert opts_sort opts_rd7_flags
 	opts_clusters opts_short_words opts_equals opts_empty_blank opts_canonical opts_dash_values opts_kept_pins

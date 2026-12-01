@@ -1,0 +1,2 @@
+# JOBMEM's allocation call: fsill's jobs, 11950 not among them
+JobID=11963; StateCompact=PD; tres_alloc=cpu=4,mem=31200M,node=1,billing=4; NumNodes=1

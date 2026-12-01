@@ -667,8 +667,10 @@ function exread(x, P,   a) {
 # their readable rows only: the first non-zero return code and the first
 # non-zero second field, but an OOM always wins, never hidden behind an earlier
 # 15.  JBAD: some row could not be read, its text in JRAW (the first such row),
-# JSEEN: some row gave a reading, JSRC: which tool printed the rows
-function xcm(id, x, fb,   P, k, rc, sg) {
+# JSEEN: some row gave a reading, JSRC: which tool printed the rows.  What the
+# OOM hides, for the why lines: JSIG the first signal (1-31) a row recorded,
+# JOOM the first STEP (its JobID, given) that recorded the OOM
+function xcm(id, x, fb, step,   P, k, rc, sg) {
   if (!(id in JSRC)) JSRC[id] = fb ? "squeue" : "sacct"
   k = exread(x, P)
   if (k < 0) { JBAD[id] = 1; if (!(id in JRAW)) JRAW[id] = x }
@@ -677,6 +679,8 @@ function xcm(id, x, fb,   P, k, rc, sg) {
   if (fb && rc == 0 && sg == 1) { rc = 1; sg = 0 }
   if (JRC[id] == 0 && rc != 0) JRC[id] = rc
   if (JSG[id] == 0 && sg != 0 || sg == 125) JSG[id] = sg
+  if (sg >= 1 && sg <= 31 && !(id in JSIG)) JSIG[id] = sg
+  if (sg == 125 && step != "" && !(id in JOOM)) JOOM[id] = step
 }
 # the pair of a job, read by every view: the fold of its readable rows, or -1
 # and -1 (shown "?") where that fold is 0:0 and some row could not be read or
@@ -2700,7 +2704,7 @@ function exraw(id) {
 function exit_of(key, T, row, NS, SR, qx,   id, s) {
   if (!row) { xcm(key, qx, 1); return }
   id = T[row, "JobID"]; xcm(key, T[row, "ExitCode"])
-  for (s = 1; s <= NS[id]; s++) xcm(key, T[SR[id, s], "ExitCode"])
+  for (s = 1; s <= NS[id]; s++) xcm(key, T[SR[id, s], "ExitCode"], 0, T[SR[id, s], "JobID"])
 }
 function exit_text(c,   t, sg, rc) {
   rc = jrc(jid); sg = jsg(jid); t = "exit " exlabel(rc, sg)
@@ -2727,7 +2731,7 @@ function reason_said(reason) { return (reason != "" && reason != "None") ? " (" 
 # soon says PENDING; nothing for 0:0
 function held_exit(said) { return (said == " · exit 0") ? "" : said }
 function build_job(   q, r, c, final, pending, never, name, user, unique, state, reason, held, dependency, start, submit,
-                      left, ended, req_cpus, req_mb, req_text, alloc_cpus, limit, out, err, outhl, errhl) {
+                      left, ended, req_cpus, req_mb, req_text, alloc_cpus, limit, out, err, outhl, errhl, unlisted) {
   q = qrow; r = arow; c = STATE
   final = (c in DONE); never = final && never_started(q, r); pending = pending_form(c, q ? R[q, "NodeList"] : "")
   name = q ? R[q, "Name"] : A[r, "JobName"]; user = q ? R[q, "UserName"] : A[r, "User"]
@@ -2746,7 +2750,10 @@ function build_job(   q, r, c, final, pending, never, name, user, unique, state,
     submit = q ? R[q, "SubmitTime"] : A[r, "Submit"]
     if (isepoch(submit)) kv("state", "submitted", when(submit))
   } else if (!final) {
-    kv("state", "state", state " on " (q ? R[q, "NodeList"] : A[r, "NodeList"]) " (" (q ? R[q, "Partition"] : A[r, "Partition"]) ")")
+    # accounting's state of a job squeue does not list, while squeue answered:
+    # maybe out of date, as an array's row says (array_state)
+    unlisted = (!q && qstat != "fail" && qstat != "bad") ? " · " unended_says() : ""
+    kv("state", "state", state " on " (q ? R[q, "NodeList"] : A[r, "NodeList"]) " (" (q ? R[q, "Partition"] : A[r, "Partition"]) ")" unlisted)
     if (q) {
       left = R[q, "TimeLeft"]
       left = (left == "UNLIMITED") ? "no time limit" : (left == "INVALID") ? "past its time limit" \
@@ -3227,6 +3234,10 @@ function why_dep(q, reason,   dep, anyof, n, cl, i, m, nf, nu, never, same, ids,
 # neither tool holds it and sacct did not answer, or answered what cannot be
 # read, its silence is no "no longer knows".  GONE: what to say where both
 # answered and neither holds it
+# The age of an end is said only where it is not ahead of sq's clock (Slurm's
+# clock may be): ago() has no words for a negative one.  A state accounting
+# has not seen end, of a parent squeue does not list, says so, as an array's
+# row does (array_state)
 function parent_state(pid, asked, gone,   p, a, c, left) {
   for (p = 1; p <= npq; p++)
     if (RP[p, "JobID"] == pid || (RP[p, "ArrayTaskID"] ~ /^[0-9]+$/ && RP[p, "ArrayJobID"] "_" RP[p, "ArrayTaskID"] == pid)) break
@@ -3234,14 +3245,15 @@ function parent_state(pid, asked, gone,   p, a, c, left) {
     c = RP[p, "StateCompact"]
     if (pending_form(c, RP[p, "NodeList"])) return paint(stcolour(c), stname(c)) reason_said(RP[p, "Reason"]) (c == "SE" ? held_exit(parent_exit(pid, c, RP[p, "exit_code"])) : "") (isepoch(RP[p, "StartTime"]) && RP[p, "StartTime"] > NOW ? " · Slurm's estimate: " when(RP[p, "StartTime"]) : " · no start estimate")
     if (c in DONE)
-      return paint(stcolour(c), stname(c)) parent_exit(pid, c, RP[p, "exit_code"]) (isepoch(RP[p, "EndTime"]) ? " · ended " ago(NOW - RP[p, "EndTime"]) " ago" : "")
+      return paint(stcolour(c), stname(c)) parent_exit(pid, c, RP[p, "exit_code"]) (isepoch(RP[p, "EndTime"]) && RP[p, "EndTime"] + 0 <= NOW ? " · ended " ago(NOW - RP[p, "EndTime"]) " ago" : "")
     left = RP[p, "TimeLeft"]
     left = (left == "UNLIMITED") ? "no time limit" : (left == "INVALID") ? "past its time limit" : elap(dur(left)) " left of " elap(dur(RP[p, "TimeLimit"]))
     return paint(stcolour(c), stname(c)) " on " RP[p, "NodeList"] " · " left
   }
   if ((a = acct_row(pid, prow, praw))) {
     c = stcode(AP[a, "State"])
-    return paint(stcolour(c), stname(c)) ((c in DONE) ? parent_exit(pid, c, "") (isepoch(AP[a, "End"]) ? " · ended " ago(NOW - AP[a, "End"]) " ago" : "") : "")
+    return paint(stcolour(c), stname(c)) ((c in DONE) ? parent_exit(pid, c, "") (isepoch(AP[a, "End"]) && AP[a, "End"] + 0 <= NOW ? " · ended " ago(NOW - AP[a, "End"]) " ago" : "") \
+                                        : !answer_failed(PQSTAT) ? " · " unended_says() : "")
   }
   if (answer_failed(PQSTAT)) return "unknown: " parents_queue_says()
   if (asked && answer_failed(PASTAT)) return "unknown: " parents_acct_says()
@@ -3529,6 +3541,9 @@ function why_failed(q, r,   rc, sg, k, s, by, sname, rawrc, m, node) {
   else if (rc < 0) wl((jid in JRAW) ? "Slurm marked it FAILED, but its exit code cannot be read: " exraw(jid) \
                                     : "Slurm marked it FAILED, but neither the job nor a step recorded an exit code")
   else if (sg >= 1 && sg <= 31) wl("killed by " signame(sg))
+  # the OOM of the fold hides a signal a row recorded: both are said, the
+  # step that ran out of memory named
+  else if (sg == 125 && (jid in JSIG)) { wl("killed by " signame(JSIG[jid])); wl((jid in JOOM) ? stepname(JOOM[jid]) " ran out of memory" : "it ran out of memory") }
   else if (sg > 31 && sg != 125) {
     wl(sg == 53 ? "its script never started: Slurm could not open its output file" : "Slurm error " sg ((sg in SLERR) ? ": " SLERR[sg] : ""))
     if (sg == 53) wn("e.g. -o or -e names a directory that does not exist, or one it may not write to")
