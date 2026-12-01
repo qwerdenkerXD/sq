@@ -3096,11 +3096,14 @@ function release_hint(v, text) {
   if (OWN) wl(vword(v, text "; it can start once you release it: scontrol release " jid))
   else     wl(vword(v, text "; only " OWNER " (or an admin) can release it"))
 }
-# a requeue that left the job held (RH) or in special exit (SE): its owner
-# may release it, as a hold of their own (Slurm 23.11, job_mgr.c)
+# a requeue that left the job held: in special exit (SE) its owner may
+# release it, as a hold of their own (WAIT_HELD_USER); held at the requeue
+# limit (RH, WAIT_MAX_REQUEUE at priority 0) only an operator may, its owner
+# and a coordinator are refused (job_mgr.c:13818-13822, 13885-13887)
 function why_requeue_held(c) {
-  if (OWN) wl(vword("act", "held after a requeue" (c == "SE" ? " (special exit)" : "") ": scontrol release " jid))
-  else     wl(vword("act", "held after a requeue" (c == "SE" ? " (special exit)" : "") "; only " OWNER " (or an admin) can release it"))
+  if (c == "RH") wl(vword("admin", "held after a requeue; only an admin can release it"))
+  else if (OWN)  wl(vword("act", "held after a requeue (special exit): scontrol release " jid))
+  else           wl(vword("act", "held after a requeue (special exit); only " OWNER " (or an admin) can release it"))
 }
 
 # ---- pending: the reason in plain words, and whether time alone fixes it.
@@ -3665,7 +3668,6 @@ BEGIN {
   NEVERWHY["PartitionTimeLimit"] = "its time limit is longer than partition %s allows"
   NEVERWHY["InvalidAccount"] = "its account is not valid"; NEVERWHY["InvalidQOS"] = "its QOS is not valid"
   NEVERWHY["AccountNotAllowed"] = "its account may not use partition %s"; NEVERWHY["QOSNotAllowed"] = "its QOS may not use partition %s"
-  NEVERWHY["JobHoldMaxRequeue"] = "it was requeued too often; Slurm holds it for good"
   FAULTWHY["NodeDown"] = "a node it needs is down"; FAULTWHY["PartitionDown"] = "partition %s is down"
   FAULTWHY["PartitionInactive"] = "partition %s is inactive"; FAULTWHY["FrontEndDown"] = "the front end node is down"
   FAULTWHY["PowerNotAvail"] = "not enough power is available"; FAULTWHY["PowerReserved"] = "the power it needs is reserved"

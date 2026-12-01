@@ -10046,8 +10046,12 @@ c_why_pending() {   # W1, V7, V8, J3, J5
 	need "... own" pend_why "Reason=launch\sfailed\srequeued\sheld UserID=1041" \
 		"needs action: it failed to launch, so Slurm requeued it held; it can start once you release it: scontrol release 800"
 	need "job requeued in held state" pend_why "Reason=job\srequeued\sin\sheld\sstate" "needs action: it was requeued held; only alice (or an admin) can release it"
-	need "RH (V8): held after a requeue, own" pend_why "StateCompact=RH Reason=launch\sfailure\slimit\sexceeded\srequeued\sheld UserID=1041" \
-		"needs action: held after a requeue: scontrol release 800"
+	# WHY2 W1: held at the requeue limit, an operator alone releases it, its
+	# owner too is refused (job_mgr.c:13818-13822)
+	need "RH (W1): held after a requeue, own: an admin's to release" pend_why "StateCompact=RH Reason=launch\sfailure\slimit\sexceeded\srequeued\sheld UserID=1041" \
+		"waits for an admin: held after a requeue; only an admin can release it"
+	need "RH (W1): ... another's: the same" pend_why "StateCompact=RH Reason=launch\sfailure\slimit\sexceeded\srequeued\sheld" \
+		"waits for an admin: held after a requeue; only an admin can release it"
 	need "SE, another's" pend_why "StateCompact=SE Reason=None" "needs action: held after a requeue (special exit); only alice (or an admin) can release it"
 	need "JobHeldAdmin" pend_why "Reason=JobHeldAdmin" "waits for an admin: an admin held it; only an admin can release it"
 	need "BeginTime passed" pend_why "Reason=BeginTime" "waits its turn: its begin time has passed; the scheduler starts it on a next pass"
@@ -10070,7 +10074,11 @@ c_why_pending() {   # W1, V7, V8, J3, J5
 	need "InvalidQOS"          pend_why "Reason=InvalidQOS" "can never start: its QOS is not valid"
 	need "AccountNotAllowed"   pend_why "Reason=AccountNotAllowed" "can never start: its account may not use partition LocalQ"
 	need "QOSNotAllowed"       pend_why "Reason=QOSNotAllowed" "can never start: its QOS may not use partition LocalQ"
-	need "JobHoldMaxRequeue"   pend_why "Reason=JobHoldMaxRequeue" "can never start: it was requeued too often; Slurm holds it for good"
+	# W1: no PD prints it (RH is set with it, and the desc prints first), and
+	# an admin can release it: the words "for good" are gone with the entry
+	d=$(pend_fx maxrq Reason=JobHoldMaxRequeue)
+	why_run "$d" -- --no-color job 800
+	need "JobHoldMaxRequeue (W1): no 'holds it for good'" eval 'rc_is 0 && ! why_lines | grep -qE "for good|requeued too often"'
 	need "uid not in group"    pend_why "Reason=uid\s1050\snot\sin\sgroup\spermitted\sto\suse\sthis\spartition\s(LocalQ).\sgroups\sallowed:\sbio" \
 		"can never start: its user may not use partition LocalQ"
 	need "NodeDown"            pend_why "Reason=NodeDown" "waits for an admin: a node it needs is down"
@@ -10792,7 +10800,7 @@ c_held_form() {
 	job_run star-rh-own-11963 COLUMNS=200 -- --no-color job 11950_1
 	need "RH: the pending form, the verdict, nothing allocated" eval '
 		rc_is 0 && has "  state       REQUEUE_HOLD (launch failure limit exceeded requeued held)" && has "  start       no estimate yet" && has "  CPUs        16 requested" && has "  time limit  1d00h" &&
-		why_has "  needs action: held after a requeue: scontrol release 11950_1" && lacks "· exit" && lacks "allocated" && lacks " elapsed" && lacks "efficiency"'
+		why_has "  waits for an admin: held after a requeue; only an admin can release it" && lacks "· exit" && lacks "allocated" && lacks " elapsed" && lacks "efficiency"'
 	parent_rows_are dep-rh '    12000  REQUEUE_HOLD (launch failure limit exceeded requeued held) · no start estimate'
 	local c
 	for c in rd-run:RESV_DEL_HOLD rf-run:REQUEUE_FED rq-row:REQUEUED; do
@@ -10910,7 +10918,7 @@ c_rh_released() {
 	T_TITLE="REQUEUE_HOLD: held, its reason the requeue limit's, the verdict stands; any other reason, as after a release, reads as a pending job's, with the calls that takes; a parent's row says no None, for PD neither"
 	why_run rh-held-11964 -- --no-color job 11964
 	need "held: the verdict, no call for the nodes or the queue" eval '
-		rc_is 0 && has "  state       REQUEUE_HOLD (launch failure limit exceeded requeued held)" && [ "$(why_lines)" = "  needs action: held after a requeue: scontrol release 11964" ] &&
+		rc_is 0 && has "  state       REQUEUE_HOLD (launch failure limit exceeded requeued held)" && [ "$(why_lines)" = "  waits for an admin: held after a requeue; only an admin can release it" ] &&
 		[ "$(calls scontrol)" = 0 ] && ! argv_has squeue -h -t PD,R,CF,ST,SI,RD,RH,RF'
 	why_run rh-rel-res-11964 -- --no-color job 11964
 	need "released, Resources: the state as Slurm prints it, the why as any pending job's" eval '
@@ -10926,7 +10934,12 @@ c_rh_released() {
 	why_run rh-rel-badc-11964 -- --no-color job 11964
 	need "released, BadConstraints: the nodes asked for" eval 'rc_is 0 && why_lines | grep -qF "can never start: no node it may use (LocalQ) meets its constraints" && [ "$(calls scontrol)" = 1 ]'
 	why_run rh-held-glued-11964 -- --no-color job 11964
-	need "held, a restart's words stuck on the desc: the verdict stands" eval 'rc_is 0 && [ "$(why_lines)" = "  needs action: held after a requeue: scontrol release 11964" ]'
+	need "held, a restart's words stuck on the desc: the verdict stands" eval 'rc_is 0 && [ "$(why_lines)" = "  waits for an admin: held after a requeue; only an admin can release it" ]'
+	why_run rh-held-11964 -- --color job 11964
+	need "held, in colour (W1): the admin's verdict in yellow, no scontrol release" eval '
+		rc_is 0 && grep -qF "$(printf "\033[33mwaits for an admin\033[0m: held after a requeue; only an admin can release it")" "$OUT" && ! grep -q "scontrol release" "$OUT"'
+	why_run rh-held-11964 SQSTUB_UID=1025 -- --no-color job 11964
+	need "held, seen by another user (W1): the same verdict" eval 'rc_is 0 && [ "$(why_lines)" = "  waits for an admin: held after a requeue; only an admin can release it" ]'
 	why_run rh-rel-none-11964 -- --no-color job 11964
 	need "just released: no None on the state line, the scheduler's line" eval '
 		rc_is 0 && has "  state       REQUEUE_HOLD" && lacks "(None)" && [ "$(why_lines)" = "$(printf "%s\n" "  waits its turn: the scheduler has not looked at it yet" "  ↳ requeued 5 times so far (a node failure, or scontrol requeue)")" ]'
