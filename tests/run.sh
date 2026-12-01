@@ -10819,7 +10819,7 @@ c_rd_two_forms() {
 	need "a pending RD: its reason, the start, what it asks for, nothing of a run" eval '
 		rc_is 0 && has "  state       RESV_DEL_HOLD (Reservation maint was deleted)" && has "  start       no estimate yet" && has "  submitted   " &&
 		has "  CPUs        16 requested" && has "  memory      64G requested" && has "  time limit  1d00h" &&
-		lacks " on " && lacks " elapsed" && lacks "allocated" && lacks "  started " && why_lacks_section'
+		lacks " on " && lacks " elapsed" && lacks "allocated" && lacks "  started "'
 	job_run star-rd-pd-11963 COLUMNS=200 -- job 11950_1
 	need "its colour stays cyan" eval 'rc_is 0 && grep -qF "$(printf "\033[36mRESV_DEL_HOLD\033[0m")" "$OUT"'
 	job_run rd-salloc-11964 COLUMNS=200 -- --no-color job 11964
@@ -10836,6 +10836,35 @@ c_rd_two_forms() {
 	job_run star-rf-pd-11963 COLUMNS=200 -- --no-color job 11950_1
 	need "a pending RF under the cluster lock: no reason to say, the pending form" eval '
 		rc_is 0 && has "  state       REQUEUE_FED" && has "  start       no estimate yet" && has "  CPUs        16 requested" && lacks " on " && lacks "allocated"'
+}
+# WHY2 W2: an RD in the pending form reads as pending (reads_pending): a
+# deleted reservation's hold (WAIT_RESV_DELETED, priority 0, reservation.c:
+# 833-845) is its owner's to release (job_mgr.c:13818-13822); released, as
+# nothing clears RD but a start, it reads as any pending job; with nodes it
+# keeps the running layout and no why section
+c_why_rd_held() {
+	T_TITLE="RESV_DEL_HOLD in the pending form gets a why section: a deleted reservation's hold its owner releases, to others who can, in colour; an RH held by one the same; released as any pending job; Reservation ... is invalid sq has no words for; with nodes none, and no new calls"
+	local pend_n=0 d
+	need "RD, was deleted, own: the owner's release" pend_why "StateCompact=RD Reason=Reservation\smaint\swas\sdeleted UserID=1041" \
+		"needs action: its reservation was deleted, so Slurm held it; it can start once you release it: scontrol release 800"
+	need "... another's: who can" pend_why "StateCompact=RD Reason=Reservation\smaint\swas\sdeleted" \
+		"needs action: its reservation was deleted, so Slurm held it; only alice (or an admin) can release it"
+	need "an RH whose hold became the deleted reservation's (reservation.c:834, not exempt for WAIT_MAX_REQUEUE): the same" \
+		pend_why "StateCompact=RH Reason=Reservation\smaint\swas\sdeleted UserID=1041" \
+		"needs action: its reservation was deleted, so Slurm held it; it can start once you release it: scontrol release 800"
+	need "RD released, None: as any pending job" pend_why "StateCompact=RD Reason=None" "waits its turn: the scheduler has not looked at it yet"
+	need "RD, is invalid: no words of sq's (an owner's reservation update releases it, job_mgr.c:12926)" \
+		pend_why "StateCompact=RD Reason=Reservation\smaint\sis\sinvalid UserID=1041" "stuck: Slurm says Reservation maint is invalid; sq has no plain words for that"
+	why_run rd-salloc-11964 -- --no-color job 11964
+	need "rd-salloc: the owner's release, no call for the nodes or the queue" eval '
+		rc_is 0 && [ "$(why_lines)" = "  needs action: its reservation was deleted, so Slurm held it; it can start once you release it: scontrol release 11964" ] &&
+		[ "$(calls scontrol)" = 0 ] && ! argv_has squeue -h -t PD,R,CF,ST,SI,RD,RH,RF'
+	why_run rd-salloc-11964 -- --color job 11964
+	need "... in colour: needs action in yellow" eval 'rc_is 0 && grep -qF "$(printf "\033[33mneeds action\033[0m: its reservation was deleted, so Slurm held it")" "$OUT"'
+	job_run star-rd-pd-11963 COLUMNS=200 -- --no-color job 11950_1
+	need "a pending RD task: the same line, by its task id" why_has "  needs action: its reservation was deleted, so Slurm held it; it can start once you release it: scontrol release 11950_1"
+	job_run star-rd-run-11963 COLUMNS=200 -- --no-color job 11950_1
+	need "an RD with nodes: the running layout, no why section" eval 'rc_is 0 && has "  state     RESV_DEL_HOLD on fb2-bioinf (LocalQ)" && why_lacks_section'
 }
 # AB2: squeue -t compares a base with the whole state and a flag by its bit
 # (print.c:2960-2968).  The stub answers squeue-queue to this list alone, so
@@ -15229,7 +15258,7 @@ cases=(
 	sub_dispatch sub_stray log_follow log_now log_not_regular log_syntax log_paths log_not_utf8 log_stream hostless_paths hostless_one_node
 	job_screens job_contract job_select job_branches job_own job_notes job_pss job_sources
 	why_screens why_clock_step why_calls why_tail why_tail_file why_not_utf8 why_ctl_o job_passes why_tail_hung clock_frozen clock_fail_read clock_inventory clock_at why_forged why_nodes_json why_nodes_figures why_pending why_dep
-	client_env nodes_none array_one_count array_over_counts array_why_norows array_other_states array_unread_record array_task_once special_exit held_form rd_two_forms why_queue_states why_ahead why_own_record rh_released no_utf8_cuts array_id_whole failed_oom_mark forgot_rc_one stderr_bounded_reads no_unset_args est_wait_rules why_parent why_parent_hang why_parent_bound why_parent_garbled why_parent_array why_parent_own job_width_docs dash_sinfo_env
+	client_env nodes_none array_one_count array_over_counts array_why_norows array_other_states array_unread_record array_task_once special_exit held_form rd_two_forms why_rd_held why_queue_states why_ahead why_own_record rh_released no_utf8_cuts array_id_whole failed_oom_mark forgot_rc_one stderr_bounded_reads no_unset_args est_wait_rules why_parent why_parent_hang why_parent_bound why_parent_garbled why_parent_array why_parent_own job_width_docs dash_sinfo_env
 	why_resources wide_job wide_job_ahead why_ended why_array why_budget why_parallel why_signals
 	opts_env_values opts_env_flags opts_flag_beats_env opts_env_refused opts_env_inert opts_sort opts_rd7_flags
 	opts_clusters opts_short_words opts_equals opts_empty_blank opts_canonical opts_dash_values opts_kept_pins

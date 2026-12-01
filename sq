@@ -3084,8 +3084,12 @@ function node_pair_fail(q,   P, np, k, PP, npp, j, x) {
 # Nothing clears RH but a start (job_mgr.c:6401, 12202), so a released job
 # prints it until then; what tells is the reason: held, the state_desc of the
 # requeue limit (:6404, kept by job_scheduler.c:319-333), which a restart may
-# append to with no space (reservation.c:4556-4561); released, none of it
-function reads_pending(c, q) { return c == "PD" || (c == "RH" && R[q, "Reason"] !~ /requeued held/) }
+# append to with no space (reservation.c:4556-4561); released, none of it.
+# And an RD in the pending form (pending_form): held or, as nothing clears RD
+# but a start either, released; its reason tells which (why_pending)
+function reads_pending(c, q) {
+  return c == "PD" || (c == "RH" && R[q, "Reason"] !~ /requeued held/) || (c == "RD" && pending_form(c, q ? R[q, "NodeList"] : ""))
+}
 function build_why(c, q, r) {
   if (reads_pending(c, q)) why_pending(q, r)
   else if (c == "RH" || c == "SE") why_requeue_held(c)
@@ -3121,6 +3125,10 @@ function why_pending(q, r,   reason, p, m, v) {
   else if (reason == "JobHeldUser") release_hint(v, "on user hold")
   else if (reason ~ /requeued held$/) release_hint(v, "it failed to launch, so Slurm requeued it held")
   else if (reason ~ /^job requeued in /) release_hint(v, "it was requeued held")
+  # a deleted reservation's hold (WAIT_RESV_DELETED, priority 0:
+  # reservation.c:833-845), its owner's to release (job_mgr.c:13818-13822).
+  # Not the dashboard's kind: it files RD by its state, never by pend_kind
+  else if (reason ~ /^Reservation .+ was deleted$/) release_hint("act", "its reservation was deleted, so Slurm held it")
   else if (reason == "JobHeldAdmin") wl(vword(v, "an admin held it; only an admin can release it"))
   else if (reason == "BeginTime")
     wl(vword(v, isepoch(R[q, "StartTime"]) && R[q, "StartTime"] > NOW ? "it asked not to start before " stamp(R[q, "StartTime"]) " (--begin)" \
