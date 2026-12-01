@@ -365,8 +365,10 @@ function render(   rec, out, KR, name) {
 # eligible (every fixture written before this rule).  -s LIST (-S/-E given)
 # returns the jobs that ended in the window in one of those states, whatever
 # their eligible time (:1358-1376, :429-452): a job row whose State (its first
-# word) is not in LIST is not returned.  End is not compared: a fixture
-# writes only jobs that ended in the window.
+# word) is not in LIST is not returned.  End is not compared, so a record
+# counts as inside the window whatever its End: the fixtures that leave End
+# to _common/sacct-defaults (now-12h30m) rely on that.  Of an id's records
+# the first returned is the one (below).
 function sacct_returns(rec,   id, dot, st, e, t, L, n, i) {
   id = ("jobid" in rec) ? rec["jobid"] : DEF["jobid"]
   if ((dot = index(id, ".")) > 0)

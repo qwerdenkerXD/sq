@@ -14582,7 +14582,7 @@ c_help_goldens() {
 # pins.sh, 99 phrases; and SQ_TIMEOUT's own rule, as the code reads it): each
 # on its screen at 80 columns, wrapped or not
 c_help_pins() {   # A10
-	T_TITLE="121 phrases, each on the screen of the help it belongs to; none of the marks BANG retired"
+	T_TITLE="125 phrases, each on the screen of the help it belongs to; none of the marks BANG retired"
 	local screen phrase n=0 f
 	while IFS=$'\t' read -r screen phrase; do
 		f=$T_DIR/screen-${screen// /_}
@@ -14616,6 +14616,10 @@ help exit	ExitCode is no wait status, two numbers up to 255 and 127, is not read
 help nodes	A node whose memory size sinfo cannot give is counted only by the line about sinfo's figures: its total is unknown, so it counts no RealMemory. Where no node's size is known, the line about a failed scontrol names the failure alone.
 help finished	refuses an unknown user or QoS that squeue only warns about
 help finished	squeue's default view (no --all, no -p, no -j, and not for an operator or admin, who sees every partition's jobs)
+help finished	and so is one that ended before it ever ran, for example one cancelled while held
+help finished	until a later attempt finishes or SQ_SINCE no longer reaches back to it
+help finished	of a requeued job only its new attempt
+help finished	one row per task of a remainder that ended before it ran
 help columns	numbers are never cut while anything else can give
 help columns	Start estimates: a pending job shows
 help columns	An estimate shows whole or not at all
@@ -14712,7 +14716,7 @@ help nodes	▒ dim in its bar's colour
 help slurm	0, and anything else (' 3', +3), means 5
 help env	SQ_TIMEOUT only digits with one dot at most, so ' 3' and '+3' mean 5
 PINS
-	need "121 phrases checked ($n)" [ "$n" = 121 ]
+	need "125 phrases checked ($n)" [ "$n" = 125 ]
 	# BANG AC11: no sentence of bs's !, v2's >= or v3's <= left, no %m for a job without a total
 	for screen in "help memory" "help nodes" "help efficiency" "help slurm" help; do
 		f=$T_DIR/screen-${screen// /_}

@@ -4934,32 +4934,34 @@ help_screen_finished() { cat <<'HELP_SCREEN_EOF'
 > Each finished job shows its state, its exit (sq help exit), its elapsed
 > time and how long ago it ended.  Finished jobs come from the accounting
 > database (sacct), so a job that ended while nobody was watching is still
-> shown, for as long as SQ_SINCE reaches back, and so is one that never
-> ran: cancelled while held, while waiting on a dependency or for its turn
-> in a throttled array.  A job requeued after a node failure or a
-> preemption shows that ended attempt here while it waits or runs again.
-> Step rows are read too, because a signalled job's own row reports success
-> and only its step carries the signal.
+> shown, for as long as SQ_SINCE reaches back, and so is one that ended
+> before it ever ran, for example one cancelled while held, while waiting
+> on a dependency or for its turn in a throttled array.  A job requeued
+> after a node failure or a preemption shows that ended attempt here while
+> it waits or runs again, until a later attempt finishes or SQ_SINCE no
+> longer reaches back to it.  Step rows are read too, because a signalled
+> job's own row reports success and only its step carries the signal.
 
 > Without accounting, or with a filter sq does not translate for sacct (-n,
 > -w, -L, -R, --sibling, so SQUEUE_NAMES, SQUEUE_LICENSES, SQUEUE_SIB and
 > SQUEUE_SIBLING too), the block falls back to squeue -t all, which only
-> remembers jobs for MinJobAge (often 300 s), and the caption says so (sq
-> does not translate -n for sacct).  sacct also refuses an unknown user or
-> QoS that squeue only warns about: -u alice,typo shows alice's queue beside
-> a fallback block that names sacct's error.
+> remembers jobs for MinJobAge (often 300 s) and of a requeued job only its
+> new attempt, and the caption says so (sq does not translate -n for
+> sacct).  sacct also refuses an unknown user or QoS that squeue only warns
+> about: -u alice,typo shows alice's queue beside a fallback block that
+> names sacct's error.
 
-> Which filters reach sacct: a state filter (-t) filters the queue only, the
-> block shows every finished job either way.  --array (-r) becomes sacct's
-> --array, one row per task of a pending array's remainder, and --local and
-> --federation are sacct's own; --noconvert, --priority (-P) and -S only
-> change how squeue shows its jobs, and --all (-a) and --hide only whether
-> it shows the jobs of hidden partitions and of partitions closed to your
-> groups, which sacct always shows, so none of them is passed to sacct.  So
-> in squeue's default view (no --all, no -p, no -j, and not for an operator
-> or admin, who sees every partition's jobs) the queue leaves out those
-> partitions' jobs while the finished block lists them.  sacct runs without
-> your SACCT_* settings.
+> Which filters reach sacct: a state filter (-t) filters the queue only,
+> the block shows every finished job either way.  --array (-r) becomes
+> sacct's --array, one row per task of a remainder that ended before it
+> ran, and --local and --federation are sacct's own; --noconvert,
+> --priority (-P) and -S only change how squeue shows its jobs, and --all
+> (-a) and --hide only whether it shows the jobs of hidden partitions and
+> of partitions closed to your groups, which sacct always shows, so none of
+> them is passed to sacct.  So in squeue's default view (no --all, no -p,
+> no -j, and not for an operator or admin, who sees every partition's jobs)
+> the queue leaves out those partitions' jobs while the finished block
+> lists them.  sacct runs without your SACCT_* settings.
 
 > When the screen runs short in COMPACT, the block shrinks, down to one line:
 > the newest failure, else the newest job.  Finished array tasks fold by
@@ -6131,8 +6133,9 @@ fi
 # hidden partitions and of partitions closed to the caller's groups, which
 # sacct always shows, so they are dropped, as is what only changes how squeue
 # shows its jobs (Franz, 2026-10-22): --noconvert, --priority (-P) and the
-# sort (-S); --array (-r, SQUEUE_ARRAY) is sacct's --array, which lists a
-# pending array's remainder one row per task as squeue's does.
+# sort (-S); --array (-r, SQUEUE_ARRAY) is sacct's --array, which lists an
+# array's remainder one row per task as squeue's does (in this block: one that
+# ended before it ran, sacct/print.c:297-300).
 # -u maps to -u and then suppresses -a, because sacct takes the LAST of the two
 # and "-u x -a" quietly means "everybody".  A state filter (-t) is the queue's
 # alone: the block shows every finished job whatever it says, so sacct never

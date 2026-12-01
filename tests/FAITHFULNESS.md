@@ -264,8 +264,10 @@ Other limits:
   as_mysql_jobacct_process.c:1666-1677 needs an eligible time before the
   window's end; `-s LIST` keeps only the jobs whose State is in LIST (names or
   codes), whatever their eligible time (:429-452); `-j` asks no eligible time
-  (:1645-1657). End is not compared: a fixture
-  writes only jobs that ended in the window. One record per job id, as
+  (:1645-1657). End is not compared, so a record counts as inside the
+  window whatever its End: the fixtures that leave End to
+  `_common/sacct-defaults` (now-12h30m, before sq's default 2 hours) rely
+  on that. One record per job id, as
   sacct keeps without `-D`: the first of an id's records that the question
   returns, with its steps (a fixture lists a job's records newest first, as
   sacct orders them, :579, :613-617); sacct's exemption of RESIZING records
