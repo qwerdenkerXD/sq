@@ -3545,8 +3545,9 @@ function why_failed(q, r,   rc, sg, k, s, by, sname, rawrc, m, node) {
                                     : "Slurm marked it FAILED, but neither the job nor a step recorded an exit code")
   else if (sg >= 1 && sg <= 31) wl("killed by " signame(sg))
   # the OOM of the fold hides a signal a row recorded: both are said, the
-  # step that ran out of memory named
-  else if (sg == 125 && (jid in JSIG)) { wl("killed by " signame(JSIG[jid])); wl((jid in JOOM) ? stepname(JOOM[jid]) " ran out of memory" : "it ran out of memory") }
+  # step that ran out of memory named.  Only where no row recorded an exit:
+  # one that did reads as its exit, below
+  else if (sg == 125 && !rc && (jid in JSIG)) { wl("killed by " signame(JSIG[jid])); wl((jid in JOOM) ? stepname(JOOM[jid]) " ran out of memory" : "it ran out of memory") }
   else if (sg > 31 && sg != 125) {
     wl(sg == 53 ? "its script never started: Slurm could not open its output file" : "Slurm error " sg ((sg in SLERR) ? ": " SLERR[sg] : ""))
     if (sg == 53) wn("e.g. -o or -e names a directory that does not exist, or one it may not write to")

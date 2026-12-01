@@ -11052,7 +11052,7 @@ c_array_unread_record() {
 # the status is no exit (WIFEXITED false), and sq reads it as 0/oom: out of
 # memory everywhere else.  A pair with an exit status keeps its exit
 c_failed_oom_mark() {
-	T_TITLE="a FAILED task whose pair is 0:125 (squeue's, or the fold of a FAILED row and a step OUT_OF_MEMORY) ran out of memory in sq job ARRAY's why and in sq job TASK's, never 'exit 0' or 'no exit code'; 1:125 keeps its exit 1"
+	T_TITLE="a FAILED task whose pair is 0:125 (squeue's, or the fold of a FAILED row and a step OUT_OF_MEMORY) ran out of memory in sq job ARRAY's why and in sq job TASK's, never 'exit 0' or 'no exit code'; 1:125 keeps its exit 1, beside a step's signal too"
 	local f want
 	# WHY2 W5d: the fold's OOM no longer hides the 15 the job's row recorded;
 	# both are said, the step that ran out of memory named
@@ -11080,6 +11080,12 @@ c_failed_oom_mark() {
 	job_run failed-f09-extoom-11837 COLUMNS=120 -- --no-color job 11837
 	need "failed-f09-extoom: the SIGKILL kept, the extern step named" eval '
 		rc_is 0 && [ "$(why_lines | head -n 2)" = "$(printf "%s\n" "  killed by signal 9 (SIGKILL, killed outright)" "  extern ran out of memory")" ]'
+	# WHY2 fix 1, F1: the split only where no row recorded an exit; a job's
+	# exit 1 beside a step's signal and another's OOM reads as its exit
+	job_run failed-f10-s9-oom-11837 COLUMNS=120 -- --no-color job 11837
+	need "failed-f10-s9-oom (1:0, step 0 0:9, step 1 0:125): its exit 1, no signal" eval '
+		rc_is 0 && state_is "FAILED · exit 1/oom: out of memory" &&
+		[ "$(why_lines | head -n 1)" = "  exit 1: the program reported an error itself; its output should say which" ] && lacks "killed by"'
 	# a FAILED 0:125 task joins the OUT_OF_MEMORY group
 	job_run arr-f0125-oom-11950 COLUMNS=200 -- --no-color job 11950
 	need "arr-f0125-oom: one group of two" eval '
