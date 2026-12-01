@@ -11108,7 +11108,7 @@ c_failed_oom_mark() {
 # out of date, on a plain parent's row and on the job's own state line, as an
 # array's row has since X
 c_why_small_truths() {
-	T_TITLE="a parent's end ahead of sq's clock (squeue's or accounting's) says no age, never 'ended - ago'; accounting's RUNNING of a plain parent squeue does not list, and of the job itself, says maybe out of date, in colour too; while squeue answers only"
+	T_TITLE="a parent's end ahead of sq's clock (squeue's or accounting's) says no age, never 'ended - ago'; accounting's RUNNING of a plain parent squeue does not list, and of the job itself (running or pending), says maybe out of date, in colour too; while squeue answers only"
 	local lagged='maybe out of date: squeue does not list what accounting has not seen end'
 	parent_rows_are ended-ahead '    11950  FAILED · exit 1'
 	parent_rows_are ended-ahead-acct '    11950  FAILED · exit 1'
@@ -11130,6 +11130,24 @@ c_why_small_truths() {
 	need "... in colour: the same words, plain" eval 'rc_is 0 && grep -qF "RUNNING$(printf "\033[0m") on fb2-bioinf-0 (small) · $lagged" "$OUT"'
 	job_run running-own COLUMNS=120 -- --no-color job 11950
 	need "a running job squeue lists: no such words" eval 'rc_is 0 && state_is "RUNNING on fb2-bioinf (LocalQ)" && lacks "maybe out of date"'
+	# WHY2 fix 1, F4: the pending form's state line the same, under the same
+	# condition (the review's acctpd)
+	local how
+	for how in forgot down garbage; do
+		d=$(job_fx acctpd-$how sacct <<<'JobID=900; JobIDRaw=900; UID=1041; User=fsill; State=PENDING; ExitCode=0:0; ElapsedRaw=0; AllocCPUS=0; Submit=\{epoch-3h}; Start=Unknown; End=Unknown; NodeList=None assigned')
+		case $how in
+			down)    printf '%s\n' '@stderr slurm_load_jobs error: Unable to contact slurm controller (connect failure)' '@exit 1' > "$d/squeue-all" ;;
+			garbage) printf '@raw garbage\n' > "$d/squeue-all" ;;
+		esac
+		job_run "$d" COLUMNS=120 -- --no-color job 900
+		if [ $how = forgot ]; then need "acctpd: accounting's PENDING, squeue lists none: its state line says so" eval 'rc_is 0 && state_is "PENDING · $lagged"'
+		else need "acctpd, squeue $how: no lag words" eval 'rc_is 0 && state_is "PENDING" && lacks "maybe out of date"'; fi
+	done
+	d=$T_DIR/fx-acctpd-forgot
+	job_run "$d" COLUMNS=120 -- --color job 900
+	need "acctpd --color: the state word coloured, the words after it plain" eval 'rc_is 0 && grep -qF "PENDING$(printf "\033[0m") · $lagged" "$OUT"'
+	job_run pending-est COLUMNS=120 -- --no-color job 11962
+	need "a pending job squeue lists: no such words" eval 'rc_is 0 && lacks "maybe out of date"'
 }
 # WHY2 W7: a job with no node to name on its state line, as squeue packs a CG
 # job's empty node_bitmap_cg while EpilogSlurmctld runs (job_mgr.c:10911-10918)

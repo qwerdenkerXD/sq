@@ -2739,10 +2739,13 @@ function build_job(   q, r, c, final, pending, never, name, user, unique, state,
   TITLE = paint("1;36", "▌ ") paint("1", jid) unique "  " name " · " user
   source_notes(final)
   state = paint(stcolour(c), stname(c))
+  # accounting's state of a job squeue does not list, while squeue answered:
+  # maybe out of date, as an array's row says (array_state)
+  unlisted = (!q && qstat != "fail" && qstat != "bad") ? " · " unended_says() : ""
   if (pending) {
     reason = q ? R[q, "Reason"] : ""
     if (c == "SE" && q) { exit_of(jid, A, 0, nsteps, step_row, R[q, "exit_code"]); held = held_exit(" · " exit_text(c)) }
-    kv("state", "state", state reason_said(reason) held)
+    kv("state", "state", state reason_said(reason) held unlisted)
     dependency = q ? R[q, "Dependency"] : ""
     if (dependency != "" && dependency != "(null)") kv("state", "dependency", dependency)
     start = q ? R[q, "StartTime"] : ""             # a pending job's: Slurm's estimate
@@ -2750,9 +2753,6 @@ function build_job(   q, r, c, final, pending, never, name, user, unique, state,
     submit = q ? R[q, "SubmitTime"] : A[r, "Submit"]
     if (isepoch(submit)) kv("state", "submitted", when(submit))
   } else if (!final) {
-    # accounting's state of a job squeue does not list, while squeue answered:
-    # maybe out of date, as an array's row says (array_state)
-    unlisted = (!q && qstat != "fail" && qstat != "bad") ? " · " unended_says() : ""
     # no node to name (a CG job whose node_bitmap_cg is empty while
     # EpilogSlurmctld runs): no " on "
     on_nodes = q ? R[q, "NodeList"] : A[r, "NodeList"]
