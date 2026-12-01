@@ -11076,6 +11076,26 @@ c_failed_oom_mark() {
 	job_run cxl-0-125-11837 COLUMNS=120 -- --no-color job 11837
 	need "cxl-0-125: the canceller still first" why_has "  the batch script was cancelled by its owner"
 }
+# WHY2 W4: slurmctld sets exit 1 on a job it fails itself before it runs
+# (job_mgr.c:7872, 16123); never_started, the test of the rest of sq job, tells
+c_why_failed_never() {
+	T_TITLE="a FAILED job with exit 1 that never ran (never_started: accounting's AllocCPUS 0 or no Start, else squeue's empty NodeList) reads exit 1 set by Slurm; one that ran keeps the program's own exit 1; a task cancelled while pending still reads so in the array"
+	local d
+	job_run neverstarted-10195 -- --no-color job 10195
+	need "10195 (real rows, AllocCPUS 0): exit 1 set by Slurm" eval '
+		rc_is 0 && [ "$(why_lines | head -n 1)" = "  exit 1 set by Slurm: it failed before it ran on a node" ] && lacks "reported an error itself"'
+	d=$(record_with 'JobID=800; StateCompact=F; exit_code=0:1; NodeList=; BatchHost=n/a; TimeUsed=0:00' | job_fx sqnever squeue-all)
+	job_run "$d" -- --no-color job 800
+	need "squeue alone, NodeList empty, its 0:1 read as 1:0: the same" eval '
+		rc_is 0 && state_is "FAILED · exit 1" && [ "$(why_lines | head -n 1)" = "  exit 1 set by Slurm: it failed before it ran on a node" ]'
+	d=$(record_with 'JobID=800; StateCompact=F; exit_code=1:0' | job_fx sqran squeue-all)
+	job_run "$d" -- --no-color job 800
+	need "squeue alone, with its node: the program's exit 1" eval 'rc_is 0 && why_has "  exit 1: the program reported an error itself; its output should say which" && lacks "set by Slurm"'
+	job_run failed1-11837 COLUMNS=120 -- --no-color job 11837
+	need "failed1 (ran): the program's exit 1" eval 'rc_is 0 && why_has "  exit 1: the program reported an error itself; its output should say which" && lacks "set by Slurm"'
+	job_run star-br-ca-sq-11963 COLUMNS=120 -- --no-color job 11950
+	need "an array's tasks cancelled before they ran, by the same helper: while pending" eval 'rc_is 0 && why_has "  4 cancelled by you while pending: 11950_[3-6]"'
+}
 # Y8: squeue exits 1 after "slurm_load_jobs error: Invalid job id specified"
 # (squeue.c:112-113, 234-235): that pair alone is a job Slurm forgot.  The text
 # beside another rc (no squeue's: a wrapper's, a kill's) is a call that failed
@@ -15267,7 +15287,7 @@ cases=(
 	sub_dispatch sub_stray log_follow log_now log_not_regular log_syntax log_paths log_not_utf8 log_stream hostless_paths hostless_one_node
 	job_screens job_contract job_select job_branches job_own job_notes job_pss job_sources
 	why_screens why_clock_step why_calls why_tail why_tail_file why_not_utf8 why_ctl_o job_passes why_tail_hung clock_frozen clock_fail_read clock_inventory clock_at why_forged why_nodes_json why_nodes_figures why_pending why_dep
-	client_env nodes_none array_one_count array_over_counts array_why_norows array_other_states array_unread_record array_task_once special_exit held_form rd_two_forms why_rd_held why_queue_states why_ahead why_own_record rh_released no_utf8_cuts array_id_whole failed_oom_mark forgot_rc_one stderr_bounded_reads no_unset_args est_wait_rules why_parent why_parent_hang why_parent_bound why_parent_garbled why_parent_array why_parent_own job_width_docs dash_sinfo_env
+	client_env nodes_none array_one_count array_over_counts array_why_norows array_other_states array_unread_record array_task_once special_exit held_form rd_two_forms why_rd_held why_queue_states why_ahead why_own_record rh_released no_utf8_cuts array_id_whole failed_oom_mark why_failed_never forgot_rc_one stderr_bounded_reads no_unset_args est_wait_rules why_parent why_parent_hang why_parent_bound why_parent_garbled why_parent_array why_parent_own job_width_docs dash_sinfo_env
 	why_resources wide_job wide_job_ahead why_ended why_array why_budget why_parallel why_signals
 	opts_env_values opts_env_flags opts_flag_beats_env opts_env_refused opts_env_inert opts_sort opts_rd7_flags
 	opts_clusters opts_short_words opts_equals opts_empty_blank opts_canonical opts_dash_values opts_kept_pins

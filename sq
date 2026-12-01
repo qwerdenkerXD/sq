@@ -3540,6 +3540,9 @@ function why_failed(q, r,   rc, sg, k, s, by, sname, rawrc, m, node) {
     if (rawrc == 132) wn("an illegal instruction often means a program built for a newer CPU than " node "'s")
   }
   else if (rawrc != "" && rawrc > 159) wl("exit " rawrc ": the program's own code" (rawrc == 255 ? " (exit(-1) is 255)" : "") "; its output may say what it means")
+  # slurmctld sets exit 1 on a job it fails itself (a lost batch script, a
+  # launch it could not set up: job_mgr.c:7872, 16123), one that never ran
+  else if (rc == 1 && never_started(q, r)) wl("exit 1 set by Slurm: it failed before it ran on a node")
   else if (rc == 1)   wl("exit 1: the program reported an error itself; its output should say which")
   else if (rc == 2)   wl("exit 2: often a usage error (a wrong option or argument) or a shell syntax error")
   else if (rc == 126 || rc == 127) {
@@ -3585,7 +3588,7 @@ function why_array_task(id, k, c, arow, q, named, GN, GI, GS, GK,   by, never, k
   if (c == "CD" || !(c in DONE) || !k) return
   if (c == "CA") {
     by = arow ? canceller(A[arow, "State"]) : ""
-    never = arow ? (A[arow, "AllocCPUS"] + 0 == 0 || A[arow, "Start"] == "None" || A[arow, "Start"] == "Unknown") : ""
+    never = arow ? never_started(0, arow) : ""
     key = "cancelled" (by != "" ? " by " who(by, A[arow, "User"], A[arow, "UID"]) : "") (!arow ? "" : never ? " while pending" : " while running")
   } else if (c == "F") {
     exit_of(id, A, arow, nsteps, step_row, q ? R[q, "exit_code"] : "")
