@@ -180,7 +180,8 @@
 #                       first one, before anything else runs), never from an
 #                       @include
 # Records are printed in file order: the stub sorts nothing and filters
-# nothing but which jobs a sacct call returns (render.awk, sacct_returns).
+# nothing but which jobs a sacct call returns, one record per job id
+# (render.awk, sacct_returns).
 
 set -u
 tool=$1; shift

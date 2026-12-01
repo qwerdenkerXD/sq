@@ -394,6 +394,10 @@ function sacct_returns(rec,   id, dot, st, e, t, L, n, i) {
     sub(/ .*/, "", st)
     if (!((st in SCODE) && (SCODE[st] in SWANT))) { NOTRETURNED[id] = 1; return 0 }
   }
+  # one record per job id, the first that matches: a fixture lists a job's
+  # records newest first, as sacct orders them (time_submit desc, :579, :613-617)
+  if (id in RETURNED) { NOTRETURNED[id] = 1; return 0 }
+  RETURNED[id] = 1; delete NOTRETURNED[id]
   return 1
 }
 # scontrol -o show node LIST (N11 h): per element of LIST in order the record

@@ -2879,6 +2879,7 @@ c_fin_requeued() {
 	T_TITLE="finished: a job requeued after a node failure shows that attempt, NODE_FAIL, while the queue shows it running again"
 	sq_run fin-requeued --
 	need "rc 0, stderr empty, one sacct call" eval 'rc_is 0 && err_empty && calls_are 1 1 0 1'
+	need "sacct asked the final states" argv_has sacct -n -s CD,CA,F,TO,NF,PR,BF,DL,OOM,RV -S now-2hours -E now
 	need "the queue: 13280 RUNNING" eval 'rows queue | grep -qE "^ +13280 +train +fsill +RUNNING "'
 	need "finished: 13280 NODE_FAIL, its step signal, one row" eval 'rows recent | grep -qE "^ +13280 +train +NODE_FAIL +0/sig9 " && [ "$(nrows recent)" = 1 ]'
 }

@@ -265,9 +265,11 @@ Other limits:
   window's end; `-s LIST` keeps only the jobs whose State is in LIST (names or
   codes), whatever their eligible time (:429-452); `-j` asks no eligible time
   (:1645-1657). End is not compared: a fixture
-  writes only jobs that ended in the window. Not emulated: sacct's one record
-  per job id (the newest matching one, :613-617), so a fixture writes what
-  that leaves.
+  writes only jobs that ended in the window. One record per job id, as
+  sacct keeps without `-D`: the first of an id's records that the question
+  returns, with its steps (a fixture lists a job's records newest first, as
+  sacct orders them, :579, :613-617); sacct's exemption of RESIZING records
+  is not emulated.
 - **Unemulated forms** (field widths, `%%`, headers, unsuffixed `-O` fields, the
   default formats, squeue `--array` and `--noconvert`, sacct `-X`, any option sq
   does not send) make the stub exit 97 with a `STUBERROR` line in the log, which

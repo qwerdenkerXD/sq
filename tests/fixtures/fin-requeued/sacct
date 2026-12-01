@@ -3,9 +3,11 @@
 # job_mgr.c:16497; db_index reset, :16541), the first keeping NODE_FAIL
 # (job_mgr.c:4041-4050).  The final states' question returns the newest of a
 # job's records that match (as_mysql_jobacct_process.c:579, 613-617): the
-# first, as the running one is in no final state, which the stub drops.
+# NODE_FAIL one, as the running one is in no final state; the window
+# question would return the running one.  Newest first, as sacct orders a
+# job's records: the stub keeps the first that matches.
 @include ../_common/sacct-defaults
 @defaults User=fsill
+JobID=13280; JobName=train; State=RUNNING; ExitCode=0:0; Elapsed=00:20:00; End=Unknown; NodeList=node01
 JobID=13280; JobName=train; State=NODE_FAIL; ExitCode=0:0; Elapsed=00:12:00; End=\{now-25m30s}; NodeList=node02
 JobID=13280.batch; User=; JobName=batch; State=CANCELLED; ExitCode=0:9; Elapsed=00:12:00; End=\{now-25m30s}; NodeList=node02
-JobID=13280; JobName=train; State=RUNNING; ExitCode=0:0; Elapsed=00:20:00; End=Unknown; NodeList=node01
