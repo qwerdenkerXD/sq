@@ -11117,6 +11117,22 @@ c_why_small_truths() {
 	job_run running-own COLUMNS=120 -- --no-color job 11950
 	need "a running job squeue lists: no such words" eval 'rc_is 0 && state_is "RUNNING on fb2-bioinf (LocalQ)" && lacks "maybe out of date"'
 }
+# WHY2 W7: a job with no node to name on its state line, as squeue packs a CG
+# job's empty node_bitmap_cg while EpilogSlurmctld runs (job_mgr.c:10911-10918)
+c_job_state_nonode() {
+	T_TITLE="sq job's state line names no node where NodeList is empty (COMPLETING (LocalQ), never 'on  (LocalQ)'), in colour too; one with nodes keeps on NODES"
+	local d
+	d=$(job_fx_both cgnone "JobID=800; StateCompact=CG; Reason=None; NodeList=; BatchHost=n/a; StartTime=\{epoch-6m}; EndTime=\{epoch-1s}; TimeUsed=6:00; TimeLeft=54:00" \
+		'JobID=800; State=COMPLETED; AllocCPUS=2; ElapsedRaw=360; Start=\{epoch-6m}; End=\{epoch-1s}; NodeList=fb2-bioinf')
+	job_run "$d" -- --no-color job 800
+	need "CG, NodeList empty: COMPLETING (LocalQ)" eval 'rc_is 0 && state_is "COMPLETING (LocalQ)" && ! plain | grep -qF " on  ("'
+	job_run "$d" -- --color job 800
+	need "... in colour: the state word, then (LocalQ)" eval 'rc_is 0 && grep -qF "COMPLETING$(printf "\033[0m") (LocalQ)" "$OUT" && ! grep -qF " on  (" "$OUT"'
+	d=$(job_fx_both cgnode "JobID=800; StateCompact=CG; Reason=None; NodeList=fb2-bioinf; StartTime=\{epoch-6m}; EndTime=\{epoch-1s}; TimeUsed=6:00; TimeLeft=54:00" \
+		'JobID=800; State=COMPLETED; AllocCPUS=2; ElapsedRaw=360; Start=\{epoch-6m}; End=\{epoch-1s}; NodeList=fb2-bioinf')
+	job_run "$d" -- --no-color job 800
+	need "CG with its node: on fb2-bioinf" eval 'rc_is 0 && state_is "COMPLETING on fb2-bioinf (LocalQ)"'
+}
 # WHY2 W4: slurmctld sets exit 1 on a job it fails itself before it runs
 # (job_mgr.c:7872, 16123); never_started, the test of the rest of sq job, tells
 c_why_failed_never() {
@@ -15328,7 +15344,7 @@ cases=(
 	sub_dispatch sub_stray log_follow log_now log_not_regular log_syntax log_paths log_not_utf8 log_stream hostless_paths hostless_one_node
 	job_screens job_contract job_select job_branches job_own job_notes job_pss job_sources
 	why_screens why_clock_step why_calls why_tail why_tail_file why_not_utf8 why_ctl_o job_passes why_tail_hung clock_frozen clock_fail_read clock_inventory clock_at why_forged why_nodes_json why_nodes_figures why_pending why_dep
-	client_env nodes_none array_one_count array_over_counts array_why_norows array_other_states array_unread_record array_task_once special_exit held_form rd_two_forms why_rd_held why_queue_states why_ahead why_own_record rh_released no_utf8_cuts array_id_whole failed_oom_mark why_failed_never why_small_truths forgot_rc_one stderr_bounded_reads no_unset_args est_wait_rules why_parent why_parent_hang why_parent_bound why_parent_garbled why_parent_array why_parent_own job_width_docs dash_sinfo_env
+	client_env nodes_none array_one_count array_over_counts array_why_norows array_other_states array_unread_record array_task_once special_exit held_form rd_two_forms why_rd_held why_queue_states why_ahead why_own_record rh_released no_utf8_cuts array_id_whole failed_oom_mark why_failed_never why_small_truths job_state_nonode forgot_rc_one stderr_bounded_reads no_unset_args est_wait_rules why_parent why_parent_hang why_parent_bound why_parent_garbled why_parent_array why_parent_own job_width_docs dash_sinfo_env
 	why_resources wide_job wide_job_ahead why_ended why_array why_budget why_parallel why_signals
 	opts_env_values opts_env_flags opts_flag_beats_env opts_env_refused opts_env_inert opts_sort opts_rd7_flags
 	opts_clusters opts_short_words opts_equals opts_empty_blank opts_canonical opts_dash_values opts_kept_pins

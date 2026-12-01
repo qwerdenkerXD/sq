@@ -2731,7 +2731,7 @@ function reason_said(reason) { return (reason != "" && reason != "None") ? " (" 
 # soon says PENDING; nothing for 0:0
 function held_exit(said) { return (said == " · exit 0") ? "" : said }
 function build_job(   q, r, c, final, pending, never, name, user, unique, state, reason, held, dependency, start, submit,
-                      left, ended, req_cpus, req_mb, req_text, alloc_cpus, limit, out, err, outhl, errhl, unlisted) {
+                      left, ended, req_cpus, req_mb, req_text, alloc_cpus, limit, out, err, outhl, errhl, unlisted, on_nodes) {
   q = qrow; r = arow; c = STATE
   final = (c in DONE); never = final && never_started(q, r); pending = pending_form(c, q ? R[q, "NodeList"] : "")
   name = q ? R[q, "Name"] : A[r, "JobName"]; user = q ? R[q, "UserName"] : A[r, "User"]
@@ -2753,7 +2753,10 @@ function build_job(   q, r, c, final, pending, never, name, user, unique, state,
     # accounting's state of a job squeue does not list, while squeue answered:
     # maybe out of date, as an array's row says (array_state)
     unlisted = (!q && qstat != "fail" && qstat != "bad") ? " · " unended_says() : ""
-    kv("state", "state", state " on " (q ? R[q, "NodeList"] : A[r, "NodeList"]) " (" (q ? R[q, "Partition"] : A[r, "Partition"]) ")" unlisted)
+    # no node to name (a CG job whose node_bitmap_cg is empty while
+    # EpilogSlurmctld runs): no " on "
+    on_nodes = q ? R[q, "NodeList"] : A[r, "NodeList"]
+    kv("state", "state", state (on_nodes != "" ? " on " on_nodes : "") " (" (q ? R[q, "Partition"] : A[r, "Partition"]) ")" unlisted)
     if (q) {
       left = R[q, "TimeLeft"]
       left = (left == "UNLIMITED") ? "no time limit" : (left == "INVALID") ? "past its time limit" \
