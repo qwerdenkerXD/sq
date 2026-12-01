@@ -11082,6 +11082,15 @@ c_failed_oom_mark() {
 	job_run failed-f09-extoom-11837 COLUMNS=120 -- --no-color job 11837
 	need "failed-f09-extoom: the SIGKILL kept, the extern step named" eval '
 		rc_is 0 && [ "$(why_lines | head -n 2)" = "$(printf "%s\n" "  killed by signal 9 (SIGKILL, killed outright)" "  extern ran out of memory")" ]'
+	# WHY2 fix 1, F5: of two OOM steps the first is named; a signal a step's
+	# row recorded (the batch script's), the job's row the OOM
+	job_run failed-f015-2oom-11837 COLUMNS=120 -- --no-color job 11837
+	need "failed-f015-2oom: the SIGTERM, step 0 named, not step 1" eval '
+		rc_is 0 && [ "$(why_lines | head -n 2)" = "$(printf "%s\n" "  killed by signal 15 (SIGTERM, asked to terminate)" "  step 0 ran out of memory")" ] && lacks "step 1"'
+	job_run failed-f0125-s9-11837 COLUMNS=120 -- --no-color job 11837
+	need "failed-f0125-s9: the batch row's SIGKILL, step 0 named" eval '
+		rc_is 0 && state_is "FAILED · exit 0/oom: out of memory" &&
+		[ "$(why_lines | head -n 2)" = "$(printf "%s\n" "  killed by signal 9 (SIGKILL, killed outright)" "  step 0 ran out of memory")" ]'
 	# WHY2 fix 1, F1: the split only where no row recorded an exit; a job's
 	# exit 1 beside a step's signal and another's OOM reads as its exit
 	job_run failed-f10-s9-oom-11837 COLUMNS=120 -- --no-color job 11837
@@ -11124,6 +11133,19 @@ c_why_small_truths() {
 	need "acct-running, the parent's squeue down: the RUNNING row, no lag words (squeue said nothing)" eval 'rc_is 0 && [ "$(parent_rows)" = "    11950  RUNNING" ]'
 	job_run "$d" COLUMNS=120 -- --no-color job 11950
 	need "sq job 11950, squeue down: the top note, no lag words" eval 'rc_is 0 && has "squeue did not answer; shown from accounting" && state_is "RUNNING on fb2-bioinf-0 (small)"'
+	# WHY2 fix 1, F5: the same where squeue's answer cannot be read, and where
+	# it does not come within SQ_TIMEOUT
+	local how note
+	for how in garbage hang; do
+		case $how in
+			garbage) printf '@raw garbage\n' > "$d/squeue-all.11950"; note="squeue answered what cannot be read; shown from accounting" ;;
+			hang)    printf '@hang 10\n' > "$d/squeue-all.11950"; note="squeue did not answer; shown from accounting" ;;
+		esac
+		job_run "$d" COLUMNS=120 SQ_TIMEOUT=2 -- --no-color job 11963
+		need "acct-running, the parent's squeue $how: the RUNNING row, no lag words" eval 'rc_is 0 && [ "$(parent_rows)" = "    11950  RUNNING" ]'
+		job_run "$d" COLUMNS=120 SQ_TIMEOUT=2 -- --no-color job 11950
+		need "sq job 11950, squeue $how: the top note, no lag words" eval 'rc_is 0 && has "$note" && state_is "RUNNING on fb2-bioinf-0 (small)" && lacks "maybe out of date"'
+	done
 	job_run acct-running-11963 COLUMNS=120 -- --no-color job 11950
 	need "sq job 11950, accounting's RUNNING, squeue lists none: its state line says so" eval 'rc_is 0 && state_is "RUNNING on fb2-bioinf-0 (small) · $lagged"'
 	job_run acct-running-11963 COLUMNS=120 -- --color job 11950
@@ -11182,6 +11204,11 @@ c_why_failed_never() {
 	need "squeue alone, with its node: the program's exit 1" eval 'rc_is 0 && why_has "  exit 1: the program reported an error itself; its output should say which" && lacks "set by Slurm"'
 	job_run failed1-11837 COLUMNS=120 -- --no-color job 11837
 	need "failed1 (ran): the program's exit 1" eval 'rc_is 0 && why_has "  exit 1: the program reported an error itself; its output should say which" && lacks "set by Slurm"'
+	# WHY2 fix 1, F5: accounting's row decides where it has one, squeue's
+	# silence no empty NodeList
+	d=$(job_fx acctran sacct <<<'JobID=800; JobIDRaw=800; UID=1041; User=fsill; State=FAILED; ExitCode=1:0; AllocCPUS=2; ElapsedRaw=300; Submit=\{epoch-20m}; Start=\{epoch-15m}; End=\{epoch-10m}; NodeList=fb2-bioinf; Partition=LocalQ')
+	job_run "$d" -- --no-color job 800
+	need "accounting alone, it ran (squeue lists none): the program's exit 1" eval 'rc_is 0 && why_has "  exit 1: the program reported an error itself; its output should say which" && lacks "set by Slurm"'
 	job_run star-br-ca-sq-11963 COLUMNS=120 -- --no-color job 11950
 	need "an array's tasks cancelled before they ran, by the same helper: while pending" eval 'rc_is 0 && why_has "  4 cancelled by you while pending: 11950_[3-6]"'
 }
